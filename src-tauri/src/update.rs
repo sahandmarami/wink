@@ -16,11 +16,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 use crate::{settings, sys};
 
 const BASE: &str = "https://github.com/sahandmarami/wink/releases/latest/download";
-/// The public half of the release-signing key (Ed25519). The private half lives only in the repository's secrets.
-// the update signer's public key. The 2.5.3 key is a fresh pair: the previous private key lived outside the
-// repo and was lost with a build-box reset, and an Ed25519 public key admits no derivation — so the chain
-// restarts at 2.5.3 (installed manually once) and every release after verifies against this one.
-const KEY: [u8; 32] = [151, 203, 101, 229, 155, 181, 119, 170, 149, 39, 10, 177, 218, 41, 242, 45, 24, 199, 241, 119, 236, 177, 238, 104, 201, 222, 15, 15, 96, 65, 41, 134];
+/// The public half of the release-signing key (Ed25519). The private half lives in the repository's secrets
+/// and in a private gist; both were refreshed with the 2.6.2 chain restart.
+// the update signer's public key. The 2.6.2 key is a fresh pair: the 2.5.3 private half was lost with
+// another build-box reset, and an Ed25519 public key admits no derivation — so the chain restarts at
+// 2.6.2 (installed manually once) and every release after verifies against this one.
+const KEY: [u8; 32] = [244, 197, 42, 202, 13, 169, 57, 167, 7, 46, 90, 3, 8, 94, 213, 106, 0, 254, 66, 47, 22, 130, 148, 233, 252, 222, 228, 66, 147, 205, 64, 52];
 
 static READY: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
 

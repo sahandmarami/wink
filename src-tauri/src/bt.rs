@@ -40,24 +40,33 @@ pub fn list() -> Vec<serde_json::Value> {
     let mut out: Vec<serde_json::Value> = Vec::new();
     let mut seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
     let Ok(selector) = BluetoothDevice::GetDeviceSelector() else { return out };
-    let Some(list) = wait(DeviceInformation::FindAllAsyncAqsFilter(&selector), 5000) else { return out };
+    let Some(list) = wait(DeviceInformation::FindAllAsyncAqsFilter(&selector), 8000) else { return out };
     for i in 0..list.Size().unwrap_or(0) {
         {
             let Ok(info) = list.GetAt(i) else { continue };
             let Ok(id) = info.Id() else { continue };
-            let Ok(name) = info.Name() else { continue };
-            let name = name.to_string();
-            if name.is_empty() || id.is_empty() { continue; }
+            let Ok(raw_name) = info.Name() else { continue };
+            if id.is_empty() { continue; }
             let Ok(pairing) = info.Pairing() else { continue };
             match pairing.IsPaired() { Ok(true) => {}, _ => continue }   // unpaired neighbours out, cheap and dial-free
-            let (addr, connected) = match wait(BluetoothDevice::FromIdAsync(&id), 2500) {
-                Some(d) => match (d.BluetoothAddress(), d.ConnectionStatus()) {
-                    (Ok(a), Ok(st)) => (a, st == BluetoothConnectionStatus::Connected),
+            // a paired device whose friendly name is not cached yet still belongs here — the BluetoothDevice's
+            // own name or the address label below stand in, so the row renders and can be tapped to dial
+            let (addr, connected, dev_name) = match wait(BluetoothDevice::FromIdAsync(&id), 2500) {
+                Some(d) => match (d.BluetoothAddress(), d.ConnectionStatus(), d.Name()) {
+                    (Ok(a), Ok(st), Ok(n)) => (a, st == BluetoothConnectionStatus::Connected, n.to_string()),
                     _ => continue,
                 },
                 None => continue, // classic-only interface refused it: a pure LE gadget we cannot push to anyway
             };
             if addr == 0 || !seen.insert(addr) { continue; }
+            let name = if !raw_name.trim().is_empty() {
+                raw_name
+            } else if !dev_name.trim().is_empty() {
+                dev_name
+            } else {
+                format!("Bluetooth {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
+                    (addr >> 40) as u8, (addr >> 32) as u8, (addr >> 24) as u8, (addr >> 16) as u8, (addr >> 8) as u8, addr as u8)
+            };
             out.push(serde_json::json!({ "id": id.to_string(), "addr": addr.to_string(), "name": name.trim().chars().take(80).collect::<String>(), "on": connected }));
         }
     }
