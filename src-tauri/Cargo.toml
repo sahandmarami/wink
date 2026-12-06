@@ -55,7 +55,8 @@ strip = true
 # the windows crate is pure FFI declarations: skip LLVM optimization so rustc fits in 4 GB
 [profile.release.package."windows"]
 opt-level = 0
-codegen-units = 1
+# many small codegen units keep each LLVM module tiny — one giant unit (cgu=1) OOMs on 4 GB
+codegen-units = 16
 
 [profile.release.package."windows-core"]
 opt-level = 0
