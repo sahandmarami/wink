@@ -5,11 +5,10 @@ name: build
 on:
   push:
     branches: [main]
-    tags: ['v*']
-  pull_request:
 
-permissions:
-  contents: write
+# artifacts only: releases are made by the local build box (a tag push here once let CI overwrite
+# a freshly published release with its own assets, breaking the installer/signature pair)
+permissions: {}
 
 jobs:
   windows:
@@ -62,11 +61,3 @@ jobs:
         with:
           name: Wink-Windows-${{ env.VERSION }}
           path: dist/*
-
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          name: Wink ${{ env.VERSION }}
-          generate_release_notes: true
-          files: dist/*
