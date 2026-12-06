@@ -3,6 +3,20 @@
 // Wording notes: «نوار» is the pill; half-spaces (ZWNJ) are used throughout; UI strings stay short and verbal.
 window.I18N = {
   fa: {
+    'Bluetooth': 'بلوتوث',
+    'Scan again': 'جست‌وجوی دوباره',
+    'Scanning for paired devices…': 'در حال جست‌وجوی دستگاه‌های جفت‌شده…',
+    'No paired Bluetooth device — pair it in Windows first': 'دستگاه بلوتوثی جفت نشده — اول از تنظیمات ویندوز جفتش کن',
+    'Tap a device to connect · the paper plane sends it a file': 'برای اتصال روی دستگاه بزن · هواپیمای کاغذی فایل می‌فرستد',
+    'Tap to connect': 'برای اتصال بزن',
+    'Already connected': 'از قبل متصل است',
+    'Send a file': 'ارسال فایل',
+    'Forget this device': 'فراموشی دستگاه',
+    'Device forgotten': 'دستگاه فراموش شد',
+    'Picking a file…': 'انتخاب فایل…',
+    'Send failed — {why}': 'ارسال نشد — {why}',
+    'Sending {name} · {p}%': 'در حال ارسال {name} · {p}٪',
+
     // ---- static tray / menu titles (index.html)
     'Back to now playing': 'برگرد به آهنگ در حال پخش',
     'Play / Pause': 'پخش / توقف',

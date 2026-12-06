@@ -22,6 +22,8 @@ const ICONS = {
   timer: `<circle ${S} cx="12" cy="13.5" r="7"/><path ${S} d="M12 10v3.5l2.2 1.6M9.5 3h5"/>`,
   bell: `<path ${S} d="M9.5 19.5a2.6 2.6 0 0 0 5 0M6 16.5h12c-1-1.3-1.6-2.6-1.6-5V10a4.4 4.4 0 0 0-8.8 0v1.5c0 2.4-.6 3.7-1.6 5z"/>`,
   close: `<path ${S} d="M7 7l10 10M17 7L7 17"/>`,
+  bt: `<path ${S} d="M7 7.5 17 16.5 12 21.5v-19l5 5L7 17.5"/>`,
+  send: `<path ${S} d="M4 11.5 20 4l-7.5 16-2-6.5-6.5-2z"/>`,
   more: '<circle fill="currentColor" cx="5.5" cy="12" r="1.9"/><circle fill="currentColor" cx="12" cy="12" r="1.9"/><circle fill="currentColor" cx="18.5" cy="12" r="1.9"/>',
   minus: `<path ${S} d="M6 12h12"/>`,
   plus: `<path ${S} d="M6 12h12M12 6v12"/>`,
@@ -78,6 +80,7 @@ const st = {
   history: [], unseen: 0, stackOpen: false,       // mirrors the Windows notification center
   stackKind: 'notifs',                             // what the stack under the pill lists: 'notifs' | 'files' | 'clips'
   stackTab: 'notes',                               // inside the notes panel: 'notes' | 'tasks'
+  bt: { devices: [], busy: false },                // the bluetooth panel's cache
   workQ: {},                                       // what is half-typed in the work panel's input, per tab
   tasks: [],                                       // the to-do list, persisted as the settings key "tasks"
   batPct: null, batCharging: false,
@@ -490,6 +493,7 @@ function renderStack() {
   if (st.stackKind === 'files') { renderFiles(); return; }
   if (st.stackKind === 'clips') { renderClips(); return; }
   if (st.stackKind === 'notes') { renderWork(); return; }
+  if (st.stackKind === 'bt') { renderBt(); return; }
   if (st.stackKind === 'vault') { renderVault(); return; }
   if (st.stackKind === 'settings') { renderSettings(); return; }
   if (st.stackKind === 'speedo') { renderSpeedo(); return; }
@@ -535,6 +539,7 @@ function setStack(open, kind) {
   $('#t-clips').classList.toggle('active', open && st.stackKind === 'clips');
   $('#t-notes').classList.toggle('active', open && st.stackKind === 'notes');
   $('#t-vault').classList.toggle('active', open && st.stackKind === 'vault');
+  $('#t-bt').classList.toggle('active', open && st.stackKind === 'bt');
   $('#t-gear').classList.toggle('active', open && st.stackKind === 'settings');
   $('#t-speedo').classList.toggle('active', open && st.stackKind === 'speedo');
   $('#t-netlock').classList.toggle('active', open && st.stackKind === 'netlock');
@@ -803,6 +808,10 @@ window.qazi.onHelper((m) => {
     if (!st.deviceAlerts) return;
     const audio = /bud|pod|head|ear|speaker|sound|audio|jbl|sony|bose|beats|wh-|wf-|anker|jabra/i.test(m.name);
     showHud(audio ? 'headphones' : 'bluetooth', m.name, m.on ? tr('Connected') : tr('Disconnected'), 2600, m.on ? 'blue pop' : 'faded');
+  }
+  else if (m.t === 'btsend') {
+    const tag = stackList.querySelector(`.row[data-addr="${m.addr}"] .tag`);
+    if (tag) tag.textContent = tr('Sending {name} · {p}%', { name: String(m.name || '').slice(0, 16), p: m.p });
   }
   else if (m.t === 'update') {
     st.update = m.version; gearBadge.classList.add('on');
@@ -1435,6 +1444,7 @@ $$('[data-act]').forEach((b) => b.addEventListener('click', async () => {
   if (a === 'vault') { setStack(!(st.stackOpen && st.stackKind === 'vault'), 'vault'); return; }
   if (a === 'netlock') { setStack(!(st.stackOpen && st.stackKind === 'netlock'), 'netlock'); return; }
   if (a === 'clips') { setStack(!(st.stackOpen && st.stackKind === 'clips'), 'clips'); return; }
+  if (a === 'bt') { setStack(!(st.stackOpen && st.stackKind === 'bt'), 'bt'); return; }
   if (a === 'speedo') { setStack(!(st.stackOpen && st.stackKind === 'speedo'), 'speedo'); return; }
   window.qazi.action(a);
 }));
@@ -1739,7 +1749,7 @@ function renderTasks() {
     box.appendChild(mq);
     const x = document.createElement('button'); x.className = 'x'; x.title = tr('Delete'); x.innerHTML = svg('close');
     row.append(cb, box, x);
-    cb.addEventListener('click', (e2) => { e2.stopPropagation(); t.done = !t.done; saveTasks(); renderStack(); });
+    cb.addEventListener('click', (e2) => { e2.stopPropagation(); const cur = st.tasks.find((z) => z.id === t.id); if (!cur) return; cur.done = !cur.done; saveTasks(); renderStack(); });
     x.addEventListener('click', (e2) => { e2.stopPropagation(); st.tasks = st.tasks.filter((z) => z.id !== t.id); saveTasks(); renderStack(); });
     row.addEventListener('mouseenter', () => startMarquee(box));
     row.addEventListener('mouseleave', () => stopMarquee(box));
@@ -1763,6 +1773,75 @@ setInterval(() => {
     beep(); emote('wow', 1600); showNotif({ app: tr('Reminder'), title: n.text.replace(/\s+/g, ' '), body: '', long: true, action: 'note' });
   }
 }, 3000);
+
+
+// ------------------------------------------------------------ bluetooth: the paired devices, one tap to connect, a file to send
+function btHead() {
+  if (stackHead.dataset.kind === 'bt') return;
+  stackHead.dataset.kind = 'bt'; stackHead.textContent = ''; stackHead.classList.add('on');
+  const t = document.createElement('span'); t.className = 'strong'; t.textContent = tr('Bluetooth');
+  const refresh = document.createElement('button'); refresh.className = 'ib small'; refresh.innerHTML = svg('reset'); refresh.title = tr('Scan again');
+  refresh.addEventListener('click', () => { st.bt.devices = []; renderStack(); });
+  stackHead.append(t, refresh);
+}
+function renderBt() {
+  $('#stack-clear').classList.add('hidden');
+  btHead();
+  const note = (text) => { const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = text; stackList.appendChild(e); };
+  if (!st.bt.devices.length && !st.bt.busy) {
+    st.bt.busy = true;
+    window.qazi.btList().then((list) => {
+      st.bt.devices = Array.isArray(list) ? list : [];
+      st.bt.busy = false;
+      if (st.stackOpen && st.stackKind === 'bt') renderStack();
+    });
+  }
+  if (st.bt.busy && !st.bt.devices.length) { note(tr('Scanning for paired devices…')); return; }
+  if (!st.bt.devices.length) { note(tr('No paired Bluetooth device — pair it in Windows first')); return; }
+  note(tr('Tap a device to connect · the paper plane sends it a file'));
+  st.bt.devices.forEach((d, i) => {
+    const row = document.createElement('div'); row.className = 'row clip bt-row'; row.style.setProperty('--i', Math.min(i + 1, 6)); row.dataset.addr = d.addr;
+    const ic = document.createElement('div'); ic.className = 'ic' + (d.on ? ' on' : ''); ic.innerHTML = svg('bt');
+    const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
+    const mq = document.createElement('span'); mq.className = 'mq'; mq.textContent = d.name;
+    box.appendChild(mq);
+    const tag = document.createElement('span'); tag.className = 'tag' + (d.on ? ' on' : '');
+    const idle = () => { tag.textContent = d.on ? tr('Connected') : tr('Tap to connect'); };
+    idle();
+    const fl = document.createElement('button'); fl.className = 'x'; fl.title = tr('Send a file'); fl.innerHTML = svg('send');
+    const up = document.createElement('button'); up.className = 'x'; up.title = tr('Forget this device'); up.innerHTML = svg('close');
+    row.append(ic, box, tag, fl, up);
+    row.addEventListener('mouseenter', () => startMarquee(box));
+    row.addEventListener('mouseleave', () => stopMarquee(box));
+    row.addEventListener('click', () => {
+      if (d.on) { tag.textContent = tr('Already connected'); return; }
+      tag.textContent = tr('Connecting…');
+      window.qazi.btConnect(d.addr).then((r) => {
+        const on = r && r.state === 'connected';
+        d.on = on; ic.classList.toggle('on', on); tag.classList.toggle('on', on);
+        tag.textContent = on ? tr('Connected') : tr('Could not connect');
+        if (on) showHud('bluetooth', d.name, tr('Connected'), 2200, 'blue pop');
+        setTimeout(idle, 3200);
+      });
+    });
+    fl.addEventListener('click', (e2) => {
+      e2.stopPropagation();
+      tag.textContent = tr('Picking a file…');
+      window.qazi.btSend(d.id, d.addr, null).then((r) => {
+        r = r || {};
+        if (r.why === 'cancelled') { idle(); return; }
+        if (r.ok) { showHud('bluetooth', d.name, r.text, 3000, 'blue pop'); }
+        else flash(tr('Send failed — {why}', { why: r.why || '?' }));
+        setTimeout(idle, 3600);
+      });
+    });
+    up.addEventListener('click', (e2) => {
+      e2.stopPropagation();
+      window.qazi.btUnpair(d.id).then(() => { st.bt.devices = []; renderStack(); flash(tr('Device forgotten')); });
+    });
+    stackList.appendChild(row);
+  });
+}
 
 // ------------------------------------------------------------ passwords
 // The vault lives encrypted on the Rust side; the page only ever sees names, never the stored passwords.
@@ -2296,7 +2375,16 @@ const applySettings = (s) => {
   if (s.netAlerts === false) { st.net = { online: true, vpn: '', proxy: false }; paintStatus(); }
   st.calendar = CALENDARS.includes(s.calendar) ? s.calendar : 'gregorian';
   st.face = s.face === 'clock' ? 'clock' : 'eyes';
-  if (Array.isArray(s.tasks)) st.tasks = s.tasks.filter((t) => t && t.text);   // replace only when the payload really carries the list — older settings files don't have it
+  if (Array.isArray(s.tasks)) {
+    // merge by id: the rows on screen hold closures over these objects, so keep their identity
+    for (const inc of s.tasks.filter((t) => t && t.text)) {
+      const cur = st.tasks.find((z) => z.id === inc.id);
+      if (cur) { cur.text = inc.text; cur.done = !!inc.done; cur.at = inc.at || cur.at || 0; }
+      else st.tasks.push(inc);
+    }
+    const ids = new Set(s.tasks.map((t) => t.id));
+    st.tasks = st.tasks.filter((z) => ids.has(z.id));
+  }
   st.prevVersion = typeof s.prevVersion === 'string' ? s.prevVersion : '';
   st.lang = s.lang === 'fa' ? 'fa' : 'en'; applyLang();
   st.settings = s; st.lastUser = s.lastUser || '';

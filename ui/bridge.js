@@ -59,6 +59,7 @@ window.qazi = {
 
   getSettings: () => invoke('settings_get'),
   setSetting: (key, value) => quiet(invoke('settings_set', { key, value })),
+  btList: () => invoke('bt_list'), btConnect: (addr) => invoke('bt_connect', { addr }), btUnpair: (id) => invoke('bt_unpair', { id }), btSend: (id, addr, path) => invoke('bt_send', { id, addr, path }),
   setCalendar: (value) => quiet(invoke('settings_set', { key: 'calendar', value })),
   action: (name) => quiet(invoke('action', { name })),
   ocrDone: (text, conf) => quiet(invoke('ocr_done', { text: String(text || ''), conf: Number(conf) || 0 })),

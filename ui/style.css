@@ -437,3 +437,8 @@ body.lang-fa .row.tour .lbl .dim { line-height: 1.45; }
 .row.set.upd .ic.plain { width: 30px; height: 30px; border-radius: 50%; color: #34d399; background-color: rgba(52, 211, 153, .14); }
 .row.set .go.solid { background: #34d399; color: #04130c; font-weight: 600; }
 .row.set .go.solid:hover { background: #fff; color: #000; }
+
+/* the bluetooth panel: device rows wear a live status tag, the icon lights up when connected */
+.bt-row .ic.on { color: #34d399; background: rgba(52, 211, 153, .14); }
+.bt-row .tag { flex: none; font-size: 10px; font-weight: 700; padding: 2px 9px; border-radius: 9px; background: rgba(255, 255, 255, .08); color: var(--dim); }
+.bt-row .tag.on { background: rgba(52, 211, 153, .16); color: #34d399; }

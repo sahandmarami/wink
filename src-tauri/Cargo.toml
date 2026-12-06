@@ -1,6 +1,6 @@
 [package]
 name = "wink"
-version = "2.5.9"
+version = "2.6.0"
 edition = "2021"
 
 [build-dependencies]
@@ -9,6 +9,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
+rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
@@ -23,7 +24,7 @@ version = "0.62"
 features = [
   "Foundation", "Foundation_Collections", "Storage_Streams",
   "Media", "Media_Control", "UI_Notifications", "UI_Notifications_Management",
-  "Devices_Enumeration", "Devices_Bluetooth", "Networking_Connectivity", "Media_Ocr", "Graphics_Imaging", "Globalization",
+  "Devices_Enumeration", "Devices_Bluetooth", "Devices_Bluetooth_Rfcomm", "Networking", "Networking_Connectivity", "Networking_Sockets", "Media_Ocr", "Graphics_Imaging", "Globalization",
   "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Cryptography",
   "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_Urlmon",
   "Win32_System_DataExchange", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_LibraryLoader",

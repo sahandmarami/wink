@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 
 mod audio;
+mod bt;
 mod clip;
 mod elevate;
 mod hit;
@@ -189,6 +190,33 @@ fn settings_get() -> Value {
 #[tauri::command]
 fn settings_set(key: String, value: Value) {
     settings::apply(&key, &value)
+}
+#[tauri::command]
+fn bt_list() -> Value {
+    serde_json::to_value(bt::list()).unwrap_or(Value::Array(vec![]))
+}
+#[tauri::command]
+fn bt_connect(addr: String) -> Value {
+    serde_json::json!({ "state": bt::connect(&addr) })
+}
+#[tauri::command]
+fn bt_unpair(id: String) -> Value {
+    serde_json::json!({ "state": bt::unpair(&id) })
+}
+// the file dialog lives here (rfd blocks until the user picks) and the send follows it
+#[tauri::command]
+fn bt_send(id: String, addr: String, path: Option<String>) -> Value {
+    let picked = match path {
+        Some(p) => Some(p),
+        None => rfd::FileDialog::new().add_filter("Any file", &["*"]).set_title("Send with Bluetooth").pick_file().map(|p| p.to_string_lossy().to_string()),
+    };
+    match picked {
+        Some(p) => match bt::send(&id, &addr, &p) {
+            Ok(text) => serde_json::json!({ "ok": true, "text": text }),
+            Err(e) => serde_json::json!({ "ok": false, "why": e }),
+        },
+        None => serde_json::json!({ "ok": false, "why": "cancelled" }),
+    }
 }
 #[tauri::command]
 fn action(name: String) {
@@ -465,7 +493,8 @@ fn main() {
             settings_get, settings_set, action, open_url, ocr_done, speedo_cmd, update_check, update_install, update_downgrade,
             notes_get, note_save, note_pin, note_fired, note_remove,
             vault_list, vault_generate, vault_save, vault_edit, fg_context, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out,
-            wupdate_status, wupdate_set, netlock_list, netlock_set
+            wupdate_status, wupdate_set, netlock_list, netlock_set,
+            bt_list, bt_connect, bt_unpair, bt_send
         ])
         .setup(move |app| {
             let _ = sys::APP.set(app.handle().clone());
