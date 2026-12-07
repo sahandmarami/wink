@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use ureq::Agent;
+use ureq::{Agent, AgentBuilder};
 
 use crate::{settings, sys};
 
@@ -106,7 +106,7 @@ fn take(tag: &str, msg: &Value) {
     let saved = chat_id(tag);
     if saved == 0 {
         if cid != 0 {
-            settings::put(key(tag, "chat"), json!(cid)); // the first phone that talks to the bot claims it
+            settings::put(&key(tag, "chat"), json!(cid)); // the first phone that talks to the bot claims it
         }
     } else if cid != saved {
         return; // a stranger found the bot: ignore
@@ -213,7 +213,8 @@ fn push(v: Value) {
     let mut g = MSGS.lock().unwrap();
     g.push(v);
     if g.len() > 80 {
-        g.drain(..g.len() - 80);
+        let keep_from = g.len() - 80;
+        g.drain(..keep_from);
     }
 }
 
@@ -250,7 +251,8 @@ pub fn send_file(tag: &str, path: &str) -> Value {
     body.extend_from_slice(format!("\r\n--{b}--\r\n").as_bytes());
     let t = token(tag);
     let url = format!("{}/bot{}/sendDocument", api(tag), t);
-    let r = FILE_AGENT.get()?.post(&url)
+    let Some(agent) = FILE_AGENT.get() else { return json!({ "ok": false, "state": "internal" }) };
+    let r = agent.post(&url)
         .set("Content-Type", &format!("multipart/form-data; boundary={b}"))
         .send_bytes(&body);
     let ok = match r {
@@ -288,8 +290,8 @@ pub fn set_token(tag: &str, raw: &str) -> Value {
     }
     match get_me_with(tag, &tok) {
         Ok(user) => {
-            settings::put(key(tag, "token"), json!(tok));
-            settings::put(key(tag, "user"), json!(user));
+            settings::put(&key(tag, "token"), json!(tok));
+            settings::put(&key(tag, "user"), json!(user));
             json!({ "ok": true, "user": user })
         }
         Err(e) => json!({ "ok": false, "state": e }),
