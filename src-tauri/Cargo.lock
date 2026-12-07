@@ -4929,7 +4929,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "wink"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "base64 0.22.1",
  "ed25519-compact",

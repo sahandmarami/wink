@@ -70,8 +70,8 @@ pub fn list() -> Vec<serde_json::Value> {
                         if addr == 0 || !seen.insert(addr) { continue; }
                         let on = matches!(d.ConnectionStatus(), Ok(BluetoothConnectionStatus::Connected));
                         let dev_name = d.Name().map(|n| n.to_string()).unwrap_or_default();
-                        // the BluetoothDevice's own id is the canonical one for RFCOMM dialing
-                        let dev_id = d.Id().map(|s| s.to_string()).unwrap_or_else(|_| id.to_string());
+                        // the underlying DeviceInformation's id is the canonical one for RFCOMM dialing
+                        let dev_id = d.DeviceInformation().and_then(|di| di.Id()).map(|s| s.to_string()).unwrap_or_else(|_| id.to_string());
                         out.push(serde_json::json!({ "id": dev_id, "addr": addr.to_string(), "name": label(&raw, &dev_name, addr), "on": on }));
                     }
                     None => {
