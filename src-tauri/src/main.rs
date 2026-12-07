@@ -235,6 +235,10 @@ fn relay_reveal(path: String) {
     sys::reveal_in_folder(&path)
 }
 #[tauri::command]
+fn relay_open_dir(tag: String) -> bool {
+    relay::open_dir(&tag)
+}
+#[tauri::command]
 fn bt_connect(addr: String) -> Value {
     serde_json::json!({ "state": bt::connect(&addr) })
 }
@@ -534,7 +538,7 @@ fn main() {
             vault_list, vault_generate, vault_save, vault_edit, fg_context, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out,
             wupdate_status, wupdate_set, netlock_list, netlock_set,
             bt_list, bt_diag, bt_connect, bt_unpair, bt_send,
-            relay_status, relay_list, relay_set, relay_paste, relay_send_text, relay_send_file, relay_reveal
+            relay_status, relay_list, relay_set, relay_paste, relay_send_text, relay_send_file, relay_reveal, relay_open_dir
         ])
         .setup(move |app| {
             let _ = sys::APP.set(app.handle().clone());

@@ -163,8 +163,9 @@ fn take(tag: &str, msg: &Value) {
     }
     let shown = if name.is_empty() { "file".into() } else { name };
     match download(tag, &file_id) {
-        Some((path, size)) => push(json!({ "m": tag, "mine": false, "kind": "file", "name": shown, "size": size, "path": path.to_string_lossy(), "at": at })),
-        None => push(json!({ "m": tag, "mine": false, "kind": "text", "text": format!("Receiving {shown} failed"), "at": at })),
+        Ok((path, size)) => push(json!({ "m": tag, "mine": false, "kind": "file", "name": shown, "size": size, "path": path.to_string_lossy(), "at": at })),
+        // the reason goes into the bubble: a failure nobody can read is a failure nobody can fix
+        Err(e) => push(json!({ "m": tag, "mine": false, "kind": "error", "name": shown, "why": e.chars().take(110).collect::<String>(), "at": at })),
     }
     sys::helper(json!({ "t": "relay", "m": tag, "kind": "file" }));
 }
@@ -174,6 +175,16 @@ fn dir(tag: &str) -> PathBuf {
     let d = base.join("Downloads").join("Wink Relay").join(label(tag));
     let _ = std::fs::create_dir_all(&d);
     d
+}
+
+/// The panel's "open the folder" button: the folder already exists after the first file,
+/// but create it here too so the button works even before anything arrived.
+pub fn open_dir(tag: &str) -> bool {
+    if !TAGS.contains(&tag) {
+        return false;
+    }
+    let d = dir(tag);
+    std::process::Command::new("explorer").arg(&d).spawn().is_ok()
 }
 fn dedupe(dir: &PathBuf, name: &str) -> PathBuf {
     let p = dir.join(name);
@@ -191,29 +202,45 @@ fn dedupe(dir: &PathBuf, name: &str) -> PathBuf {
     dir.join(format!("{stem} (){}.tmp", sys::now_ms()))
 }
 
-fn download(tag: &str, file_id: &str) -> Option<(PathBuf, u64)> {
+fn download(tag: &str, file_id: &str) -> Result<(PathBuf, u64), String> {
     let t = token(tag);
     if t.is_empty() || file_id.is_empty() {
-        return None;
+        return Err("no token".into());
     }
-    let v = call(tag, "getFile", Some(&json!({ "file_id": file_id })), None)?;
-    let fp = v["result"]["file_path"].as_str()?.to_string();
-    let url = format!("{}/file/bot{}/{}", api(tag), t, fp);
+    let v = call(tag, "getFile", Some(&json!({ "file_id": file_id })), None).ok_or("getFile: no answer")?;
+    if v["ok"].as_bool() != Some(true) {
+        let d = v["description"].as_str().unwrap_or("refused");
+        return Err(format!("getFile: {}", d.chars().take(70).collect::<String>()));
+    }
+    let fp = v["result"]["file_path"].as_str().ok_or("getFile: no path")?.to_string();
+    // the docs give a relative path; if a host ever sends a ready URL, take it as-is
+    let url = if fp.starts_with("http") { fp.clone() } else { format!("{}/file/bot{}/{}", api(tag), t, fp) };
     let fname = fp.rsplit('/').next().unwrap_or("file").to_string();
-    let to = dedupe(&dir(tag), &fname);
-    let out = std::process::Command::new(curl_path())
-        .creation_flags(CREATE_NO_WINDOW)
-        .arg("-sS").arg("-m").arg("600").arg("-L").arg("--fail").arg("-o")
-        .arg(&to).arg(&url)
-        .output();
-    let ok = matches!(out, Ok(o) if o.status.success());
-    let size = std::fs::metadata(&to).map(|m| m.len()).unwrap_or(0);
-    if ok && size > 0 {
-        Some((to, size))
-    } else {
-        let _ = std::fs::remove_file(&to); // a half-written file is worse than no file
-        None
+    let fname: String = fname.chars().filter(|c| !c.is_control() && !"\"\\/:*?<>|".contains(*c)).take(120).collect();
+    let fname = if fname.is_empty() { format!("file_{}.bin", sys::now_ms()) } else { fname };
+    // curl streams to STDOUT and Rust writes the file: curl's own -o chokes on non-ASCII user-profile
+    // paths (a Persian Windows account name is enough to break it), Rust does not. The Bot API caps
+    // downloads at 20 MB, so the memory buffer is fine; one retry for flaky radio links.
+    let mut bytes: Option<Vec<u8>> = None;
+    let mut last_err = String::new();
+    for attempt in 0..2 {
+        let out = std::process::Command::new(curl_path())
+            .creation_flags(CREATE_NO_WINDOW)
+            .arg("-sS").arg("-m").arg("600").arg("-L").arg("--fail").arg(&url)
+            .output();
+        match out {
+            Ok(o) if o.status.success() && !o.stdout.is_empty() => { bytes = Some(o.stdout); break; }
+            Ok(o) => last_err = format!("curl {}: {}", o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stderr).chars().take(90).collect::<String>()),
+            Err(e) => last_err = format!("curl: {e}"),
+        }
+        if attempt == 0 {
+            std::thread::sleep(Duration::from_millis(700));
+        }
     }
+    let Some(bytes) = bytes else { return Err(last_err) };
+    let to = dedupe(&dir(tag), &fname);
+    std::fs::write(&to, &bytes).map_err(|e| format!("save: {e}"))?;
+    Ok((to, bytes.len() as u64))
 }
 
 fn push(v: Value) {
@@ -250,8 +277,21 @@ pub fn send_file(tag: &str, path: &str) -> Value {
     }
     let name = std::path::Path::new(path).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
     let name: String = name.chars().filter(|c| !c.is_control() && *c != '"' && *c != '\\').take(120).collect();
-    let form = vec![format!("chat_id={cid}"), format!("document=@\"{path}\";filename=\"{name}\"")];
-    let ok = call(tag, "sendDocument", None, Some(form)).map(|v| v["ok"].as_bool() == Some(true)).unwrap_or(false);
+    // messenger-style: a picture goes as a picture, a clip as a video, sound as sound — and whatever
+    // the server refuses falls back to a plain document, which always works
+    let ext = std::path::Path::new(&name).extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let (method, field) = match ext.as_str() {
+        "jpg" | "jpeg" | "png" | "webp" => ("sendPhoto", "photo"),
+        "mp4" | "mkv" | "mov" | "m4v" | "avi" | "wmv" | "3gp" => ("sendVideo", "video"),
+        "mp3" | "m4a" | "wav" | "flac" => ("sendAudio", "audio"),
+        "ogg" | "oga" => ("sendVoice", "voice"),
+        _ => ("sendDocument", "document"),
+    };
+    let form_field = |m: &str| vec![format!("chat_id={cid}"), format!("{m}=@\"{path}\";filename=\"{name}\"")];
+    let ok = call(tag, method, None, Some(form_field(field)))
+        .map(|v| v["ok"].as_bool() == Some(true)).unwrap_or(false)
+        || call(tag, "sendDocument", None, Some(form_field("document")))
+            .map(|v| v["ok"].as_bool() == Some(true)).unwrap_or(false);
     if ok {
         push(json!({ "m": tag, "mine": true, "kind": "file", "name": name, "size": meta.len(), "path": path, "at": sys::now_ms() }));
     }

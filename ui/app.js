@@ -58,6 +58,7 @@ const ICONS = {
   gear: `<circle ${S} cx="12" cy="12" r="2.8"/><path ${S} d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/>`,
   wall: `<path ${S} d="M3.5 7h17v10h-17zM3.5 12h17M9.5 7v5M14.5 12v5M6.5 12v5M17.5 7v5"/>`,
   stop: `<circle ${S} cx="12" cy="12" r="8.5"/><rect fill="currentColor" x="8.5" y="8.5" width="7" height="7" rx="1"/>`,
+  folder: `<path ${S} d="M3.5 7A2.5 2.5 0 0 1 6 4.5h3.7c.7 0 1.3.3 1.8.8l1.1 1.2H18A2.5 2.5 0 0 1 20.5 9v8A2.5 2.5 0 0 1 18 19.5H6A2.5 2.5 0 0 1 3.5 17V7z"/><path ${S} d="M3.5 9.5h17"/>`,
 };
 const svg = (name) => `<svg viewBox="0 0 24 24">${ICONS[name] || ''}</svg>`;
 const setIcon = (el, name) => { if (el.dataset.cur !== name) { el.innerHTML = svg(name); el.dataset.cur = name; } };
@@ -81,7 +82,7 @@ const st = {
   stackKind: 'notifs',                             // what the stack under the pill lists: 'notifs' | 'files' | 'clips'
   stackTab: 'notes',                               // inside the notes panel: 'notes' | 'tasks'
   bt: { devices: [], busy: false },                // the bluetooth panel's cache
-  relay: { tab: 'bale', all: null, status: null, loaded: false, timer: null }, // the phone ⇄ PC mailbox panel
+  relay: { tab: 'bale', all: null, status: null, loaded: false, timer: null, stick: true }, // the phone ⇄ PC mailbox panel
   workQ: {},                                       // what is half-typed in the work panel's input, per tab
   tasks: [],                                       // the to-do list, persisted as the settings key "tasks"
   batPct: null, batCharging: false,
@@ -2001,6 +2002,13 @@ function fmtRelaySize(n) {
   if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
   return (n / (1024 * 1024)).toFixed(1) + ' MB';
 }
+function relayIcon(name) {
+  const e = (name || '').split('.').pop().toLowerCase();
+  if (['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'].includes(e)) return 'image';
+  if (['mp4', 'mkv', 'mov', 'm4v', 'avi', 'wmv', '3gp'].includes(e)) return 'cam';
+  if (['mp3', 'm4a', 'wav', 'flac', 'ogg', 'oga'].includes(e)) return 'note';
+  return 'file';
+}
 function renderRelay() {
   $('#stack-clear').classList.add('hidden');
   // head: the title, the two messenger tabs, and a close (the relay panel, like the vault, stays open)
@@ -2031,13 +2039,20 @@ function renderRelay() {
   // one clean chat card holds everything, like a little chat page
   const card = document.createElement('div'); card.className = 'relay-chat';
   const status = document.createElement('div'); status.className = 'relay-status';
+  const stTxt = document.createElement('span'); stTxt.className = 'relay-stext';
   if (!inf.set) {
-    status.textContent = tr('Connect a bot once, then everything you send it from the phone lands here');
+    stTxt.textContent = tr('Connect a bot once, then everything you send it from the phone lands here');
   } else if (!inf.chat) {
-    status.textContent = tr('Connected to {user} — send /start to the bot from your phone first', { user: inf.user || '' });
+    stTxt.textContent = tr('Connected to {user} — send /start to the bot from your phone first', { user: inf.user || '' });
   } else {
-    status.textContent = tr('{user} — messages from the phone land here', { user: inf.user || '' });
+    stTxt.textContent = tr('{user} — messages from the phone land here', { user: inf.user || '' });
   }
+  // the downloads folder sits right beside the chat: one tap, Explorer opens it
+  const folder = document.createElement('button'); folder.className = 'relay-folder';
+  folder.title = tr('Open the downloads folder');
+  folder.innerHTML = svg('folder') + '<span>' + tr('Downloads folder') + '</span>';
+  folder.addEventListener('click', () => window.qazi.relayOpenDir(tag));
+  status.append(stTxt, folder);
   card.appendChild(status);
   if (!inf.set) {
     // the token row: paste straight from the clipboard, then connect
@@ -2073,25 +2088,55 @@ function renderRelay() {
     const e = document.createElement('div'); e.className = 'relay-empty'; e.textContent = tr('Nothing yet — send something to the bot from your phone');
     card.appendChild(e);
   }
+  // a real messenger: a date chip per day, bubbles with the clock tucked into the corner
+  let lastDay = '';
+  const dayChip = (at) => {
+    const d = new Date(at || Date.now());
+    const key = d.toDateString();
+    if (key === lastDay) return;
+    lastDay = key;
+    const today = new Date().toDateString();
+    const chip = document.createElement('div'); chip.className = 'relay-day';
+    chip.textContent = key === today ? tr('Today') : d.toLocaleDateString('fa-IR', { day: 'numeric', month: 'long' });
+    card.appendChild(chip);
+  };
+  const clock = (at) => {
+    const t = document.createElement('span'); t.className = 'relay-time';
+    t.textContent = new Date(at || Date.now()).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+    return t;
+  };
   msgs.forEach((m) => {
+    dayChip(m.at);
     const row = document.createElement('div'); row.className = 'relay-row' + (m.mine ? ' mine' : '');
     const bub = document.createElement('div'); bub.className = 'bubble'; bub.dir = 'auto';
     if (m.kind === 'text') {
-      bub.textContent = m.text;
+      const body = document.createElement('div'); body.className = 'relay-text'; body.textContent = m.text;
+      bub.append(body, clock(m.at));
       row.title = tr('Tap to copy');
       row.addEventListener('click', () => { window.qazi.copy(m.text); bub.classList.add('done'); setTimeout(() => bub.classList.remove('done'), 900); });
+    } else if (m.kind === 'error') {
+      bub.classList.add('err');
+      const body = document.createElement('div'); body.className = 'relay-text';
+      body.textContent = tr('Receiving “{name}” failed', { name: m.name || '' });
+      const why = document.createElement('div'); why.className = 'relay-why'; why.textContent = m.why || '';
+      bub.append(body, why, clock(m.at));
     } else {
+      const ic = document.createElement('span'); ic.className = 'relay-ficon'; ic.innerHTML = svg(relayIcon(m.name));
       const nm = document.createElement('b'); nm.textContent = m.name || 'file';
       const meta = document.createElement('span'); meta.className = 'dim';
       const sz = fmtRelaySize(m.size);
       meta.textContent = sz ? ' · ' + sz : '';
-      bub.append(nm, meta);
+      const line = document.createElement('div'); line.className = 'relay-fline'; line.append(ic, nm, meta);
+      const saved = document.createElement('div'); saved.className = 'relay-saved';
+      saved.textContent = tr('Saved in Downloads\\Wink Relay');
+      bub.append(line, saved, clock(m.at));
       row.title = tr('Show it in its folder');
       row.addEventListener('click', () => { if (m.path) window.qazi.relayReveal(m.path); });
     }
     row.appendChild(bub);
     card.appendChild(row);
   });
+  if (st.relay.stick !== false) stackList.scrollTop = stackList.scrollHeight; // hug the bottom like a chat
   // the answer bar: text back or a file, straight to the phone
   if (inf.chat) {
     const bar = document.createElement('div'); bar.className = 'relay-bar';
@@ -2130,7 +2175,12 @@ function startRelayTimer() {
     if (!(st.stackOpen && st.stackKind === 'relay') || !st.relay.loaded) return;
     window.qazi.relayList().then((all) => {
       const n = Array.isArray(all) ? all : [];
-      if (n.length !== (st.relay.all || []).length) { st.relay.all = n; if (st.stackOpen && st.stackKind === 'relay') renderStack(); }
+      if (n.length !== (st.relay.all || []).length) {
+        // a new message arrived: follow the chat unless the user scrolled up to read
+        st.relay.stick = stackList.scrollHeight - stackList.scrollTop - stackList.clientHeight < 90;
+        st.relay.all = n;
+        if (st.stackOpen && st.stackKind === 'relay') renderStack();
+      }
     });
   }, 2500);
 }

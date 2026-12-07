@@ -37,6 +37,11 @@ window.I18N = {
     'Attach a file': 'پیوست فایل',
     'New message from the phone': 'پیام تازه از گوشی',
     'A file arrived from the phone': 'فایلی از گوشی رسید',
+    'Downloads folder': 'پوشه دانلودها',
+    'Open the downloads folder': 'باز کردن پوشه‌ی دانلودها',
+    'Saved in Downloads\\Wink Relay': 'ذخیره شد در Downloads\\Wink Relay',
+    'Receiving “{name}” failed': 'دریافت «{name}» ناموفق بود',
+    'Today': 'امروز',
 
     // ---- static tray / menu titles (index.html)
     'Back to now playing': 'برگرد به آهنگ در حال پخش',
