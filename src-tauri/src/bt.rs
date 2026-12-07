@@ -35,48 +35,106 @@ pub fn addr_of(raw: &str) -> Option<u64> {
     u64::from_str_radix(&s, 10).or_else(|_| u64::from_str_radix(&s, 16)).ok()
 }
 
-// every paired classic + dual-mode device, with name, address and live connection state
+// the paired devices Windows keeps in its pairing store — the AEP selector sees every paired
+// classic/dual-mode phone even while the radio is off (Windows Settings shows the same store),
+// where the classic device-interface selector only answers once the radio is up. Both paths run
+// and merge, deduped by address.
+const AEP_SELECTOR: &str = r#"(System.Devices.Aep.ProtocolId:"{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}" AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True)"#;
+
+// the store's friendly name, else the device's own, else an address label — a paired device never
+// disappears from the panel for lacking a name
+fn label(raw: &str, dev_name: &str, addr: u64) -> String {
+    let mut name = raw.trim().to_string();
+    if name.is_empty() { name = dev_name.trim().to_string(); }
+    if name.is_empty() {
+        name = format!("Bluetooth {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
+            (addr >> 40) as u8, (addr >> 32) as u8, (addr >> 24) as u8, (addr >> 16) as u8, (addr >> 8) as u8, addr as u8);
+    }
+    name.chars().take(80).collect()
+}
+
 pub fn list() -> Vec<serde_json::Value> {
     let mut out: Vec<serde_json::Value> = Vec::new();
     let mut seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
-    let Ok(selector) = BluetoothDevice::GetDeviceSelector() else { return out };
-    let Some(list) = wait(DeviceInformation::FindAllAsyncAqsFilter(&selector), 8000) else { return out };
-    for i in 0..list.Size().unwrap_or(0) {
-        {
-            let Ok(info) = list.GetAt(i) else { continue };
-            let Ok(id) = info.Id() else { continue };
-            let Ok(raw_name) = info.Name() else { continue };
-            if id.is_empty() { continue; }
-            let Ok(pairing) = info.Pairing() else { continue };
-            match pairing.IsPaired() { Ok(true) => {}, _ => continue }   // unpaired neighbours out, cheap and dial-free
-            // a paired device whose friendly name is not cached yet still belongs here — the BluetoothDevice's
-            // own name or the address label below stand in, so the row renders and can be tapped to dial
-            let (addr, connected, dev_name) = match wait(BluetoothDevice::FromIdAsync(&id), 2500) {
-                Some(d) => match (d.BluetoothAddress(), d.ConnectionStatus(), d.Name()) {
-                    (Ok(a), Ok(st), Ok(n)) => (a, st == BluetoothConnectionStatus::Connected, n.to_string()),
-                    _ => continue,
-                },
-                None => continue, // classic-only interface refused it: a pure LE gadget we cannot push to anyway
-            };
-            if addr == 0 || !seen.insert(addr) { continue; }
-            let name = if !raw_name.trim().is_empty() {
-                raw_name
-            } else if !dev_name.trim().is_empty() {
-                dev_name
-            } else {
-                format!("Bluetooth {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
-                    (addr >> 40) as u8, (addr >> 32) as u8, (addr >> 24) as u8, (addr >> 16) as u8, (addr >> 8) as u8, addr as u8)
-            };
-            out.push(serde_json::json!({ "id": id.to_string(), "addr": addr.to_string(), "name": name.trim().chars().take(80).collect::<String>(), "on": connected }));
+    // 1) the pairing store: authoritative and radio-independent
+    if let Some(list) = wait(DeviceInformation::FindAllAsyncAqsFilter(&windows::core::HSTRING::from(AEP_SELECTOR)), 8000) {
+        for i in 0..list.Size().unwrap_or(0) {
+            {
+                let Ok(info) = list.GetAt(i) else { continue };
+                let Ok(id) = info.Id() else { continue };
+                if id.is_empty() { continue; }
+                let raw = info.Name().map(|n| n.to_string()).unwrap_or_default();
+                match wait(BluetoothDevice::FromIdAsync(&id), 2500) {
+                    Some(d) => {
+                        let Ok(addr) = d.BluetoothAddress() else { continue };
+                        if addr == 0 || !seen.insert(addr) { continue; }
+                        let on = matches!(d.ConnectionStatus(), Ok(BluetoothConnectionStatus::Connected));
+                        let dev_name = d.Name().map(|n| n.to_string()).unwrap_or_default();
+                        // the BluetoothDevice's own id is the canonical one for RFCOMM dialing
+                        let dev_id = d.Id().map(|s| s.to_string()).unwrap_or_else(|_| id.to_string());
+                        out.push(serde_json::json!({ "id": dev_id, "addr": addr.to_string(), "name": label(&raw, &dev_name, addr), "on": on }));
+                    }
+                    None => {
+                        // radio asleep or driver not up yet: the row still renders from the store
+                        let name = if raw.trim().is_empty() { "Bluetooth device".to_string() } else { raw.trim().chars().take(80).collect() };
+                        out.push(serde_json::json!({ "id": id.to_string(), "addr": "0", "name": name, "on": false }));
+                    }
+                }
+            }
+        }
+    }
+    // 2) the classic selector: covers radios where the store is late; deduped by address
+    if let Ok(selector) = BluetoothDevice::GetDeviceSelector() {
+        if let Some(list) = wait(DeviceInformation::FindAllAsyncAqsFilter(&selector), 8000) {
+            for i in 0..list.Size().unwrap_or(0) {
+                {
+                    let Ok(info) = list.GetAt(i) else { continue };
+                    let Ok(id) = info.Id() else { continue };
+                    if id.is_empty() { continue; }
+                    let Ok(pairing) = info.Pairing() else { continue };
+                    match pairing.IsPaired() { Ok(true) => {}, _ => continue }   // unpaired neighbours out, cheap and dial-free
+                    let (addr, on, dev_name) = match wait(BluetoothDevice::FromIdAsync(&id), 2500) {
+                        Some(d) => match (d.BluetoothAddress(), d.ConnectionStatus(), d.Name()) {
+                            (Ok(a), Ok(st), Ok(n)) => (a, st == BluetoothConnectionStatus::Connected, n.to_string()),
+                            _ => continue,
+                        },
+                        None => continue, // classic-only interface refused it: a pure LE gadget we cannot push to anyway
+                    };
+                    if addr == 0 || !seen.insert(addr) { continue; }
+                    let raw = info.Name().map(|n| n.to_string()).unwrap_or_default();
+                    out.push(serde_json::json!({ "id": id.to_string(), "addr": addr.to_string(), "name": label(&raw, &dev_name, addr), "on": on }));
+                }
+            }
         }
     }
     out.sort_by(|a, b| b["on"].as_bool().unwrap_or(false).cmp(&a["on"].as_bool().unwrap_or(false)).then_with(|| a["name"].as_str().cmp(&b["name"].as_str())));
     out
 }
 
+// why the panel is empty: the radio state is the one thing Settings shows that the selectors hide
+pub fn diag() -> String {
+    use windows::Devices::Radios::{Radio, RadioKind, RadioState};
+    let Some(list) = wait(Radio::GetRadiosAsync(), 4000) else { return "ok".into() };
+    for i in 0..list.Size().unwrap_or(0) {
+        if let Ok(r) = list.GetAt(i) {
+            if matches!(r.Kind(), Ok(RadioKind::Bluetooth)) {
+                return match r.State() {
+                    Ok(RadioState::Off) => "radio-off".into(),
+                    Ok(RadioState::Disabled) => "radio-disabled".into(),
+                    _ => "ok".into(),
+                };
+            }
+        }
+    }
+    "no-radio".into()
+}
+
 // nudge the OS to open the link: asking for the (uncached) RFCOMM services makes Windows dial the device
 pub fn connect(raw: &str) -> String {
     let Some(addr) = addr_of(raw) else { return "bad-address".into() };
+    // a dial against a dead radio burns 17 seconds before saying "refused" — say the truth instead
+    let radio = diag();
+    if radio == "radio-off" || radio == "radio-disabled" { return radio; }
     let Some(dev) = wait(BluetoothDevice::FromBluetoothAddressAsync(addr), 5000) else { return "not-found".into() };
     if matches!(dev.ConnectionStatus(), Ok(BluetoothConnectionStatus::Connected)) { return "connected".into(); }
     let _ = wait(dev.GetRfcommServicesAsync(), 12000);

@@ -196,6 +196,10 @@ fn bt_list() -> Value {
     serde_json::to_value(bt::list()).unwrap_or(Value::Array(vec![]))
 }
 #[tauri::command]
+fn bt_diag() -> String {
+    bt::diag()
+}
+#[tauri::command]
 fn bt_connect(addr: String) -> Value {
     serde_json::json!({ "state": bt::connect(&addr) })
 }
@@ -494,7 +498,7 @@ fn main() {
             notes_get, note_save, note_pin, note_fired, note_remove,
             vault_list, vault_generate, vault_save, vault_edit, fg_context, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out,
             wupdate_status, wupdate_set, netlock_list, netlock_set,
-            bt_list, bt_connect, bt_unpair, bt_send
+            bt_list, bt_diag, bt_connect, bt_unpair, bt_send
         ])
         .setup(move |app| {
             let _ = sys::APP.set(app.handle().clone());

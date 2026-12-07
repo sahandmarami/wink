@@ -1787,7 +1787,7 @@ function btHead() {
 function renderBt() {
   $('#stack-clear').classList.add('hidden');
   btHead();
-  const note = (text) => { const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = text; stackList.appendChild(e); };
+  const note = (text) => { const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = text; stackList.appendChild(e); return e; };
   if (!st.bt.devices.length && !st.bt.busy) {
     st.bt.busy = true;
     window.qazi.btList().then((list) => {
@@ -1797,7 +1797,14 @@ function renderBt() {
     });
   }
   if (st.bt.busy && !st.bt.devices.length) { note(tr('Scanning for paired devices…')); return; }
-  if (!st.bt.devices.length) { note(tr('No paired Bluetooth device — pair it in Windows first')); return; }
+  if (!st.bt.devices.length) {
+    const why = note(tr('No paired Bluetooth device — pair it in Windows first'));
+    window.qazi.btDiag().then((d) => {
+      if (d === 'radio-off' || d === 'radio-disabled') why.textContent = tr('Bluetooth is turned off in Windows — turn it on, then tap the refresh icon');
+      else if (d === 'no-radio') why.textContent = tr('No Bluetooth radio found on this computer');
+    });
+    return;
+  }
   note(tr('Tap a device to connect · the paper plane sends it a file'));
   st.bt.devices.forEach((d, i) => {
     const row = document.createElement('div'); row.className = 'row clip bt-row'; row.style.setProperty('--i', Math.min(i + 1, 6)); row.dataset.addr = d.addr;
@@ -1819,7 +1826,7 @@ function renderBt() {
       window.qazi.btConnect(d.addr).then((r) => {
         const on = r && r.state === 'connected';
         d.on = on; ic.classList.toggle('on', on); tag.classList.toggle('on', on);
-        tag.textContent = on ? tr('Connected') : tr('Could not connect');
+        tag.textContent = on ? tr('Connected') : (r && (r.state === 'radio-off' || r.state === 'radio-disabled') ? tr('Bluetooth is off in Windows') : tr('Could not connect'));
         if (on) showHud('bluetooth', d.name, tr('Connected'), 2200, 'blue pop');
         setTimeout(idle, 3200);
       });
