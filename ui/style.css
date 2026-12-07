@@ -442,3 +442,26 @@ body.lang-fa .row.tour .lbl .dim { line-height: 1.45; }
 .bt-row .ic.on { color: #34d399; background: rgba(52, 211, 153, .14); }
 .bt-row .tag { flex: none; font-size: 10px; font-weight: 700; padding: 2px 9px; border-radius: 9px; background: rgba(255, 255, 255, .08); color: var(--dim); }
 .bt-row .tag.on { background: rgba(52, 211, 153, .16); color: #34d399; }
+
+/* the relay panel: chat bubbles, the messenger tabs in the head, and the answer bar */
+.relay-tabs { display: flex; gap: 6px; margin-inline-start: auto; }
+.relay-tab { background: rgba(255, 255, 255, .08); color: var(--dim); border: 0; border-radius: 9px; padding: 3px 11px; font: inherit; font-size: 11px; cursor: pointer; }
+.relay-tab.on { background: rgba(72, 140, 255, .30); color: #fff; }
+.relay-row { background: transparent; box-shadow: none; }
+.relay-row .bubble { max-width: 80%; padding: 7px 12px; border-radius: 13px; background: rgba(255, 255, 255, .07); white-space: pre-wrap; word-break: break-word; cursor: pointer; transition: background .18s; }
+.relay-row .bubble.done { background: rgba(52, 211, 153, .25); }
+.relay-row.mine { justify-content: flex-end; }
+.relay-row.mine .bubble { background: rgba(72, 140, 255, .26); }
+.relay-row .bubble b { font-weight: 600; }
+.relay-row .bubble .dim { opacity: .65; font-size: 10px; }
+.relay-row.relay-on { cursor: default; }
+.relay-setup { display: flex; gap: 7px; }
+.relay-token { flex: 1; min-width: 0; background: rgba(255, 255, 255, .08); color: #fff; border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; padding: 7px 11px; font: inherit; font-size: 12px; outline: none; }
+.relay-token:focus { border-color: rgba(72, 140, 255, .6); }
+.relay-token.grow { flex: 1; }
+.relay-go { flex: none; background: rgba(72, 140, 255, .30); color: #fff; border: 0; border-radius: 10px; padding: 7px 16px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.relay-go:disabled { opacity: .55; cursor: default; }
+.relay-go.round { width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.relay-go.round svg { width: 16px; height: 16px; }
+.relay-go.accent { background: rgba(52, 211, 153, .30); }
+.relay-bar { display: flex; gap: 7px; align-items: center; }

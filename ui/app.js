@@ -81,6 +81,7 @@ const st = {
   stackKind: 'notifs',                             // what the stack under the pill lists: 'notifs' | 'files' | 'clips'
   stackTab: 'notes',                               // inside the notes panel: 'notes' | 'tasks'
   bt: { devices: [], busy: false },                // the bluetooth panel's cache
+  relay: { tab: 'bale', all: null, status: null, loaded: false, timer: null }, // the phone ⇄ PC mailbox panel
   workQ: {},                                       // what is half-typed in the work panel's input, per tab
   tasks: [],                                       // the to-do list, persisted as the settings key "tasks"
   batPct: null, batCharging: false,
@@ -494,6 +495,7 @@ function renderStack() {
   if (st.stackKind === 'clips') { renderClips(); return; }
   if (st.stackKind === 'notes') { renderWork(); return; }
   if (st.stackKind === 'bt') { renderBt(); return; }
+  if (st.stackKind === 'relay') { renderRelay(); return; }
   if (st.stackKind === 'vault') { renderVault(); return; }
   if (st.stackKind === 'settings') { renderSettings(); return; }
   if (st.stackKind === 'speedo') { renderSpeedo(); return; }
@@ -540,6 +542,7 @@ function setStack(open, kind) {
   $('#t-notes').classList.toggle('active', open && st.stackKind === 'notes');
   $('#t-vault').classList.toggle('active', open && st.stackKind === 'vault');
   $('#t-bt').classList.toggle('active', open && st.stackKind === 'bt');
+  $('#t-relay').classList.toggle('active', open && st.stackKind === 'relay');
   $('#t-gear').classList.toggle('active', open && st.stackKind === 'settings');
   $('#t-speedo').classList.toggle('active', open && st.stackKind === 'speedo');
   $('#t-netlock').classList.toggle('active', open && st.stackKind === 'netlock');
@@ -812,6 +815,14 @@ window.qazi.onHelper((m) => {
   else if (m.t === 'btsend') {
     const tag = stackList.querySelector(`.row[data-addr="${m.addr}"] .tag`);
     if (tag) tag.textContent = tr('Sending {name} · {p}%', { name: String(m.name || '').slice(0, 16), p: m.p });
+  }
+  else if (m.t === 'relay') {
+    if (st.stackOpen && st.stackKind === 'relay') {
+      st.relay.loaded = false;
+      renderStack();
+    } else {
+      showHud('send', tr('Relay'), m.kind === 'file' ? tr('A file arrived from the phone') : tr('New message from the phone'), 3200, 'blue pop');
+    }
   }
   else if (m.t === 'update') {
     st.update = m.version; gearBadge.classList.add('on');
@@ -1445,6 +1456,7 @@ $$('[data-act]').forEach((b) => b.addEventListener('click', async () => {
   if (a === 'netlock') { setStack(!(st.stackOpen && st.stackKind === 'netlock'), 'netlock'); return; }
   if (a === 'clips') { setStack(!(st.stackOpen && st.stackKind === 'clips'), 'clips'); return; }
   if (a === 'bt') { setStack(!(st.stackOpen && st.stackKind === 'bt'), 'bt'); return; }
+  if (a === 'relay') { setStack(!(st.stackOpen && st.stackKind === 'relay'), 'relay'); return; }
   if (a === 'speedo') { setStack(!(st.stackOpen && st.stackKind === 'speedo'), 'speedo'); return; }
   window.qazi.action(a);
 }));
@@ -1982,6 +1994,124 @@ function vaultHead() {
   const a = btn('plus', tr('Add'), tr('Save a password you already have'), () => { setStack(false); saveLogin('', false); });
   const x = btn('close', '', tr('Close the passwords'), () => setStack(false)); x.classList.add('round');
   stackHead.append(box, g, a, x);
+}
+// ------------------------------------------------------------ relay: the Bale / Telegram mailbox
+function fmtRelaySize(n) {
+  if (!n || n < 1024) return n ? n + ' B' : '';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
+  return (n / (1024 * 1024)).toFixed(1) + ' MB';
+}
+function renderRelay() {
+  $('#stack-clear').classList.add('hidden');
+  // head: the title and the two messenger tabs
+  stackHead.dataset.kind = 'relay'; stackHead.textContent = ''; stackHead.classList.add('on');
+  const ttl = document.createElement('span'); ttl.textContent = tr('Relay');
+  const tabs = document.createElement('span'); tabs.className = 'relay-tabs';
+  for (const tag of ['bale', 'tg']) {
+    const b = document.createElement('button'); b.className = 'relay-tab' + (st.relay.tab === tag ? ' on' : '');
+    b.textContent = tag === 'bale' ? tr('Bale') : tr('Telegram');
+    b.addEventListener('click', () => { st.relay.tab = tag; renderStack(); });
+    tabs.appendChild(b);
+  }
+  stackHead.append(ttl, tabs);
+  const tag = st.relay.tab;
+  const empty = (text) => { const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = text; stackList.appendChild(e); return e; };
+  if (!st.relay.status) {
+    window.qazi.relayStatus().then((r) => { st.relay.status = Array.isArray(r) ? r : []; if (st.stackOpen && st.stackKind === 'relay') renderStack(); });
+    empty(tr('Checking…'));
+    startRelayTimer();
+    return;
+  }
+  if (!st.relay.loaded) {
+    window.qazi.relayList().then((all) => { st.relay.all = Array.isArray(all) ? all : []; st.relay.loaded = true; if (st.stackOpen && st.stackKind === 'relay') renderStack(); });
+    startRelayTimer();
+    return;
+  }
+  const inf = st.relay.status.find((s) => s.tag === tag) || {};
+  if (!inf.set) {
+    // the setup card: how to make the bot, then a token box and a connect button
+    empty(tr('In Bale or Telegram, open @BotFather, send /newbot and copy the token it gives you'));
+    const card = document.createElement('div'); card.className = 'row empty wide relay-setup';
+    const inp = document.createElement('input'); inp.className = 'relay-token'; inp.dir = 'ltr'; inp.type = 'password'; inp.placeholder = '123456789:AA…';
+    const go = document.createElement('button'); go.className = 'relay-go'; go.textContent = tr('Connect');
+    go.addEventListener('click', () => {
+      go.disabled = true; go.textContent = tr('Checking…');
+      window.qazi.relaySet(tag, inp.value.trim()).then((r) => {
+        if (r && r.ok) { st.relay.status = null; renderStack(); }
+        else { go.disabled = false; go.textContent = tr('The token was not accepted'); setTimeout(() => { go.textContent = tr('Connect'); }, 3200); }
+      });
+    });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
+    card.append(inp, go);
+    stackList.appendChild(card);
+    startRelayTimer();
+    return;
+  }
+  const head = empty(inf.chat
+    ? tr('Connected to {user} — messages from the phone land here', { user: inf.user || '' })
+    : tr('Connected to {user} — send /start to the bot from your phone first', { user: inf.user || '' }));
+  head.classList.add('relay-on');
+  const msgs = (st.relay.all || []).filter((m) => m.m === tag);
+  if (!msgs.length) empty(tr('Nothing yet — send something to the bot from your phone'));
+  msgs.forEach((m, i) => {
+    const row = document.createElement('div'); row.className = 'row clip relay-row' + (m.mine ? ' mine' : ''); row.style.setProperty('--i', Math.min(i + 1, 6));
+    const bub = document.createElement('div'); bub.className = 'bubble'; bub.dir = 'auto';
+    if (m.kind === 'text') {
+      bub.textContent = m.text;
+      row.title = tr('Tap to copy');
+      row.addEventListener('click', () => { window.qazi.copy(m.text); bub.classList.add('done'); setTimeout(() => bub.classList.remove('done'), 900); });
+    } else {
+      const nm = document.createElement('b'); nm.textContent = m.name || 'file';
+      const meta = document.createElement('span'); meta.className = 'dim';
+      const sz = fmtRelaySize(m.size);
+      meta.textContent = (sz ? ' · ' + sz : '') + ' · ' + tr('Saved to Downloads');
+      bub.append(nm, meta);
+      row.title = tr('Show it in its folder');
+      row.addEventListener('click', () => { if (m.path) window.qazi.relayReveal(m.path); });
+    }
+    row.appendChild(bub);
+    stackList.appendChild(row);
+  });
+  // the answer bar: text back or a file, straight to the phone
+  if (inf.chat) {
+    const bar = document.createElement('div'); bar.className = 'relay-bar'; bar.style.setProperty('--i', 6);
+    const attach = document.createElement('button'); attach.className = 'relay-go round'; attach.title = tr('Attach a file'); attach.innerHTML = svg('pin');
+    const inp = document.createElement('input'); inp.className = 'relay-token grow'; inp.placeholder = tr('Type a reply…'); inp.dir = 'auto';
+    const send = document.createElement('button'); send.className = 'relay-go round accent'; send.title = tr('Send'); send.innerHTML = svg('send');
+    const doSend = () => {
+      const t = inp.value.trim();
+      if (!t || send.disabled) return;
+      send.disabled = true;
+      window.qazi.relaySendText(tag, t).then((r) => {
+        send.disabled = false;
+        if (r && r.ok) { inp.value = ''; st.relay.loaded = false; renderStack(); }
+      });
+    };
+    send.addEventListener('click', doSend);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSend(); });
+    attach.addEventListener('click', () => {
+      if (attach.disabled) return;
+      attach.disabled = true;
+      window.qazi.relaySendFile(tag).then((r) => {
+        attach.disabled = false;
+        if (r && r.ok) { st.relay.loaded = false; renderStack(); }
+      });
+    });
+    bar.append(attach, inp, send);
+    stackList.appendChild(bar);
+  }
+  startRelayTimer();
+}
+// one quiet timer for the app's whole life: refreshes the chat while its panel is open
+function startRelayTimer() {
+  if (st.relay.timer) return;
+  st.relay.timer = setInterval(() => {
+    if (!(st.stackOpen && st.stackKind === 'relay') || !st.relay.loaded) return;
+    window.qazi.relayList().then((all) => {
+      const n = Array.isArray(all) ? all : [];
+      if (n.length !== (st.relay.all || []).length) { st.relay.all = n; if (st.stackOpen && st.stackKind === 'relay') renderStack(); }
+    });
+  }, 2500);
 }
 function renderVault() {
   $('#stack-clear').classList.add('hidden');

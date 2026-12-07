@@ -12,6 +12,7 @@ mod netlock;
 mod notif;
 mod ocr;
 mod poll;
+mod relay;
 mod settings;
 mod shelf;
 mod speedo;
@@ -198,6 +199,36 @@ fn bt_list() -> Value {
 #[tauri::command]
 fn bt_diag() -> String {
     bt::diag()
+}
+// relay: the Bale / Telegram bot mailbox between the phone and this PC
+#[tauri::command]
+fn relay_status() -> Value {
+    relay::status()
+}
+#[tauri::command]
+fn relay_list() -> Value {
+    relay::list()
+}
+#[tauri::command]
+fn relay_set(tag: String, token: String) -> Value {
+    relay::set_token(&tag, &token)
+}
+#[tauri::command]
+fn relay_send_text(tag: String, text: String) -> Value {
+    relay::send_text(&tag, &text)
+}
+#[tauri::command]
+fn relay_send_file(tag: String, path: Option<String>) -> Value {
+    let picked = match path {
+        Some(p) => Some(p),
+        None => rfd::FileDialog::new().set_title("Send to the phone").pick_file().map(|p| p.to_string_lossy().to_string()),
+    };
+    let Some(p) = picked else { return serde_json::json!({ "state": "cancelled" }) };
+    relay::send_file(&tag, &p)
+}
+#[tauri::command]
+fn relay_reveal(path: String) {
+    sys::reveal_in_folder(&path)
 }
 #[tauri::command]
 fn bt_connect(addr: String) -> Value {
@@ -498,7 +529,8 @@ fn main() {
             notes_get, note_save, note_pin, note_fired, note_remove,
             vault_list, vault_generate, vault_save, vault_edit, fg_context, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out,
             wupdate_status, wupdate_set, netlock_list, netlock_set,
-            bt_list, bt_diag, bt_connect, bt_unpair, bt_send
+            bt_list, bt_diag, bt_connect, bt_unpair, bt_send,
+            relay_status, relay_list, relay_set, relay_send_text, relay_send_file, relay_reveal
         ])
         .setup(move |app| {
             let _ = sys::APP.set(app.handle().clone());
@@ -522,6 +554,7 @@ fn main() {
             notif::scan_shortcuts();
             hit::start_hotkey();
             update::start();
+            relay::start();
             // speedo::start();   // parked: Speedo has no control pipe yet, so there is nothing to talk to
             if let Some(d) = debug.clone() {
                 start_debug(win, d);

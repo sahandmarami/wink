@@ -20,6 +20,22 @@ window.I18N = {
     'Send failed — {why}': 'ارسال نشد — {why}',
     'Sending {name} · {p}%': 'در حال ارسال {name} · {p}٪',
 
+    // ---- relay: the Bale / Telegram mailbox between the phone and this PC
+    'Relay': 'پیام‌رسان',
+    'Bale': 'بله',
+    'In Bale or Telegram, open @BotFather, send /newbot and copy the token it gives you': 'در بله یا تلگرام @BotFather را باز کن، /newbot را بفرست و توکنی که می‌دهد را کپی کن',
+    'The token was not accepted': 'توکن پذیرفته نشد',
+    'Connected to {user} — messages from the phone land here': 'متصل شد — {user} · پیام‌های گوشی همین‌جا می‌آید',
+    'Connected to {user} — send /start to the bot from your phone first': 'متصل شد — {user} · اول از گوشی به ربات /start بده',
+    'Nothing yet — send something to the bot from your phone': 'هنوز چیزی نیست — از گوشی برای ربات چیزی بفرست',
+    'Tap to copy': 'برای کپی بزن',
+    'Saved to Downloads': 'ذخیره شد در Downloads',
+    'Show it in its folder': 'نمایش در پوشه‌اش',
+    'Type a reply…': 'پاسخ بنویس…',
+    'Attach a file': 'پیوست فایل',
+    'New message from the phone': 'پیام تازه از گوشی',
+    'A file arrived from the phone': 'فایلی از گوشی رسید',
+
     // ---- static tray / menu titles (index.html)
     'Back to now playing': 'برگرد به آهنگ در حال پخش',
     'Play / Pause': 'پخش / توقف',
