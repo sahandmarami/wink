@@ -200,6 +200,10 @@ fn bt_list() -> Value {
 fn bt_diag() -> String {
     bt::diag()
 }
+#[tauri::command]
+fn relay_paste() -> String {
+    clip::current_text()
+}
 // relay: the Bale / Telegram bot mailbox between the phone and this PC
 #[tauri::command]
 fn relay_status() -> Value {
@@ -530,7 +534,7 @@ fn main() {
             vault_list, vault_generate, vault_save, vault_edit, fg_context, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out,
             wupdate_status, wupdate_set, netlock_list, netlock_set,
             bt_list, bt_diag, bt_connect, bt_unpair, bt_send,
-            relay_status, relay_list, relay_set, relay_send_text, relay_send_file, relay_reveal
+            relay_status, relay_list, relay_set, relay_paste, relay_send_text, relay_send_file, relay_reveal
         ])
         .setup(move |app| {
             let _ = sys::APP.set(app.handle().clone());

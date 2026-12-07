@@ -66,6 +66,21 @@ impl Drop for Clipboard {
         }
     }
 }
+
+/// What the clipboard holds right now, as text — the relay token box's paste button reads this.
+pub fn current_text() -> String {
+    let Some(_c) = Clipboard::open() else { return String::new() };
+    if !has(CF_UNICODETEXT) {
+        return String::new();
+    }
+    match unsafe { get_bytes(CF_UNICODETEXT) } {
+        Some(b) => {
+            let wide: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            sys::from_wide(&wide).trim().to_string()
+        }
+        None => String::new(),
+    }
+}
 fn has(fmt: u32) -> bool {
     unsafe { IsClipboardFormatAvailable(fmt).is_ok() }
 }

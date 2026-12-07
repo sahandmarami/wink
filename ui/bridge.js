@@ -60,7 +60,7 @@ window.qazi = {
   getSettings: () => invoke('settings_get'),
   setSetting: (key, value) => quiet(invoke('settings_set', { key, value })),
   btList: () => invoke('bt_list'), btDiag: () => invoke('bt_diag').catch(() => 'ok'), btConnect: (addr) => invoke('bt_connect', { addr }), btUnpair: (id) => invoke('bt_unpair', { id }), btSend: (id, addr, path) => invoke('bt_send', { id, addr, path }),
-  relayStatus: () => invoke('relay_status').catch(() => []), relayList: () => invoke('relay_list').catch(() => []), relaySet: (tag, token) => invoke('relay_set', { tag, token }), relaySendText: (tag, text) => invoke('relay_send_text', { tag, text }), relaySendFile: (tag) => invoke('relay_send_file', { tag }).catch(() => ({ state: 'cancelled' })), relayReveal: (path) => quiet(invoke('relay_reveal', { path })),
+  relayStatus: () => invoke('relay_status').catch(() => []), relayList: () => invoke('relay_list').catch(() => []), relaySet: (tag, token) => invoke('relay_set', { tag, token }), relayPaste: () => invoke('relay_paste').catch(() => ''), relaySendText: (tag, text) => invoke('relay_send_text', { tag, text }), relaySendFile: (tag) => invoke('relay_send_file', { tag }).catch(() => ({ state: 'cancelled' })), relayReveal: (path) => quiet(invoke('relay_reveal', { path })),
   setCalendar: (value) => quiet(invoke('settings_set', { key: 'calendar', value })),
   action: (name) => quiet(invoke('action', { name })),
   ocrDone: (text, conf) => quiet(invoke('ocr_done', { text: String(text || ''), conf: Number(conf) || 0 })),

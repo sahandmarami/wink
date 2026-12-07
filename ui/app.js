@@ -192,8 +192,8 @@ function updateTuck() {
 function render() {
   // nothing closes while a file is on its way out, while typing, or right after it was opened from the tray / a shortcut
   const now = Date.now(), away = !st.hover && !st.dragOut && !st.typing && now > st.holdUntil;
-  // the password list and a fresh password stay until the user closes them: they are used together with another window
-  if (st.stackOpen && st.stackKind !== 'vault' && away && now - st.leftAt > 650) setStack(false);
+  // the password list, the fresh password and the relay chat stay until the user closes them: they are used together with another window
+  if (st.stackOpen && st.stackKind !== 'vault' && st.stackKind !== 'relay' && away && now - st.leftAt > 650) setStack(false);
   if (away && !st.stackOpen && now - st.leftAt > 380 && st.manual !== 'gen') st.manual = null;
   const viz = st.media.playing && musicOn() && st.visuals;
   if (viz !== st.vizOn) { st.vizOn = viz; window.qazi.setViz(viz); }
@@ -2003,7 +2003,7 @@ function fmtRelaySize(n) {
 }
 function renderRelay() {
   $('#stack-clear').classList.add('hidden');
-  // head: the title and the two messenger tabs
+  // head: the title, the two messenger tabs, and a close (the relay panel, like the vault, stays open)
   stackHead.dataset.kind = 'relay'; stackHead.textContent = ''; stackHead.classList.add('on');
   const ttl = document.createElement('span'); ttl.textContent = tr('Relay');
   const tabs = document.createElement('span'); tabs.className = 'relay-tabs';
@@ -2013,12 +2013,12 @@ function renderRelay() {
     b.addEventListener('click', () => { st.relay.tab = tag; renderStack(); });
     tabs.appendChild(b);
   }
-  stackHead.append(ttl, tabs);
+  const close = document.createElement('button'); close.className = 'pillbtn round'; close.title = tr('Close');
+  close.innerHTML = svg('close'); close.addEventListener('click', () => setStack(false));
+  stackHead.append(ttl, tabs, close);
   const tag = st.relay.tab;
-  const empty = (text) => { const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = text; stackList.appendChild(e); return e; };
   if (!st.relay.status) {
     window.qazi.relayStatus().then((r) => { st.relay.status = Array.isArray(r) ? r : []; if (st.stackOpen && st.stackKind === 'relay') renderStack(); });
-    empty(tr('Checking…'));
     startRelayTimer();
     return;
   }
@@ -2028,33 +2028,53 @@ function renderRelay() {
     return;
   }
   const inf = st.relay.status.find((s) => s.tag === tag) || {};
+  // one clean chat card holds everything, like a little chat page
+  const card = document.createElement('div'); card.className = 'relay-chat';
+  const status = document.createElement('div'); status.className = 'relay-status';
   if (!inf.set) {
-    // the setup card: how to make the bot, then a token box and a connect button
-    empty(tr('In Bale or Telegram, open @BotFather, send /newbot and copy the token it gives you'));
-    const card = document.createElement('div'); card.className = 'row empty wide relay-setup';
-    const inp = document.createElement('input'); inp.className = 'relay-token'; inp.dir = 'ltr'; inp.type = 'password'; inp.placeholder = '123456789:AA…';
+    status.textContent = tr('Connect a bot once, then everything you send it from the phone lands here');
+  } else if (!inf.chat) {
+    status.textContent = tr('Connected to {user} — send /start to the bot from your phone first', { user: inf.user || '' });
+  } else {
+    status.textContent = tr('{user} — messages from the phone land here', { user: inf.user || '' });
+  }
+  card.appendChild(status);
+  if (!inf.set) {
+    // the token row: paste straight from the clipboard, then connect
+    const row = document.createElement('div'); row.className = 'relay-setup';
+    const inp = document.createElement('input'); inp.className = 'relay-token'; inp.dir = 'ltr'; inp.type = 'text'; inp.placeholder = '123456789:AA…';
+    const paste = document.createElement('button'); paste.className = 'relay-go round'; paste.title = tr('Paste'); paste.innerHTML = svg('clipboard');
+    paste.addEventListener('click', () => {
+      window.qazi.relayPaste().then((t) => {
+        if (t && t.trim()) { inp.value = t.trim(); inp.focus(); go.click(); }
+        else inp.focus();
+      });
+    });
     const go = document.createElement('button'); go.className = 'relay-go'; go.textContent = tr('Connect');
     go.addEventListener('click', () => {
       go.disabled = true; go.textContent = tr('Checking…');
       window.qazi.relaySet(tag, inp.value.trim()).then((r) => {
+        go.disabled = false; go.textContent = tr('Connect');
         if (r && r.ok) { st.relay.status = null; renderStack(); }
-        else { go.disabled = false; go.textContent = tr('The token was not accepted'); setTimeout(() => { go.textContent = tr('Connect'); }, 3200); }
+        else if (r && r.state === 'network') { inp.classList.add('bad'); go.textContent = tr('Could not reach the bot — check the internet'); setTimeout(() => { go.textContent = tr('Connect'); inp.classList.remove('bad'); }, 3400); }
+        else { inp.classList.add('bad'); go.textContent = tr('The token was not accepted'); setTimeout(() => { go.textContent = tr('Connect'); inp.classList.remove('bad'); }, 3400); }
       });
     });
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
-    card.append(inp, go);
+    row.append(paste, inp, go);
+    card.appendChild(row);
+    setTimeout(() => inp.focus(), 60);
     stackList.appendChild(card);
     startRelayTimer();
     return;
   }
-  const head = empty(inf.chat
-    ? tr('Connected to {user} — messages from the phone land here', { user: inf.user || '' })
-    : tr('Connected to {user} — send /start to the bot from your phone first', { user: inf.user || '' }));
-  head.classList.add('relay-on');
   const msgs = (st.relay.all || []).filter((m) => m.m === tag);
-  if (!msgs.length) empty(tr('Nothing yet — send something to the bot from your phone'));
-  msgs.forEach((m, i) => {
-    const row = document.createElement('div'); row.className = 'row clip relay-row' + (m.mine ? ' mine' : ''); row.style.setProperty('--i', Math.min(i + 1, 6));
+  if (!msgs.length) {
+    const e = document.createElement('div'); e.className = 'relay-empty'; e.textContent = tr('Nothing yet — send something to the bot from your phone');
+    card.appendChild(e);
+  }
+  msgs.forEach((m) => {
+    const row = document.createElement('div'); row.className = 'relay-row' + (m.mine ? ' mine' : '');
     const bub = document.createElement('div'); bub.className = 'bubble'; bub.dir = 'auto';
     if (m.kind === 'text') {
       bub.textContent = m.text;
@@ -2064,17 +2084,17 @@ function renderRelay() {
       const nm = document.createElement('b'); nm.textContent = m.name || 'file';
       const meta = document.createElement('span'); meta.className = 'dim';
       const sz = fmtRelaySize(m.size);
-      meta.textContent = (sz ? ' · ' + sz : '') + ' · ' + tr('Saved to Downloads');
+      meta.textContent = sz ? ' · ' + sz : '';
       bub.append(nm, meta);
       row.title = tr('Show it in its folder');
       row.addEventListener('click', () => { if (m.path) window.qazi.relayReveal(m.path); });
     }
     row.appendChild(bub);
-    stackList.appendChild(row);
+    card.appendChild(row);
   });
   // the answer bar: text back or a file, straight to the phone
   if (inf.chat) {
-    const bar = document.createElement('div'); bar.className = 'relay-bar'; bar.style.setProperty('--i', 6);
+    const bar = document.createElement('div'); bar.className = 'relay-bar';
     const attach = document.createElement('button'); attach.className = 'relay-go round'; attach.title = tr('Attach a file'); attach.innerHTML = svg('pin');
     const inp = document.createElement('input'); inp.className = 'relay-token grow'; inp.placeholder = tr('Type a reply…'); inp.dir = 'auto';
     const send = document.createElement('button'); send.className = 'relay-go round accent'; send.title = tr('Send'); send.innerHTML = svg('send');
@@ -2098,8 +2118,9 @@ function renderRelay() {
       });
     });
     bar.append(attach, inp, send);
-    stackList.appendChild(bar);
+    card.appendChild(bar);
   }
+  stackList.appendChild(card);
   startRelayTimer();
 }
 // one quiet timer for the app's whole life: refreshes the chat while its panel is open
