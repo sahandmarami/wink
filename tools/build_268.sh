@@ -60,8 +60,10 @@ if ! test -f $TS/lib/libtinfo.so.5; then
   cd $TS
   (apt download libtinfo5 >/dev/null 2>&1 && ls libtinfo5*.deb >/dev/null 2>&1) || {
     for u in \
-      "http://archive.ubuntu.com/ubuntu/pool/main/n/ncurses/libtinfo5_6.1-1ubuntu1.18.04_amd64.deb" \
-      "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb"; do
+      "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.2-0ubuntu2_amd64.deb" \
+      "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2_amd64.deb" \
+      "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb" \
+      "http://archive.debian.org/debian/pool/main/n/ncurses/libtinfo5_6.1+20181013-2+deb10u2_amd64.deb"; do
       curl -sSfL -o tinfo.deb "$u" && cp tinfo.deb libtinfo5.deb && echo "got $u" && break || echo "try failed: $u"
     done
   }
@@ -97,7 +99,9 @@ PYZ
     rm -f "$DN" "$DB" tinfo.deb
   fi
 fi
-test -f $TS/lib/libtinfo.so.5 && echo "tinfo ok"
+if test -f $TS/lib/libtinfo.so.5; then
+  llvm-rc --version >/dev/null 2>&1 && echo "tinfo ok (llvm-rc runs)" || { echo "tinfo unusable, removing"; rm -f $TS/lib/libtinfo.so.5; }
+fi
 echo "== 4) xwin CRT/SDK =="
 if ! test -f $TS/.xwin-cache/splat/crt/lib/x86_64/libcmt.lib; then
   mkdir -p $TS/xwin-dl && cd $TS/xwin-dl
@@ -125,7 +129,7 @@ export CARGO_INCREMENTAL=0
 JOBS=1
 test "$SWAP" = "1" && JOBS=2
 echo "build with -j $JOBS"
-cargo build --release --target x86_64-pc-windows-msvc -j $JOBS 2>&1 | tail -5
+cargo build --release --target x86_64-pc-windows-msvc -j $JOBS 2>&1 | tail -60
 EXE=$(find $REPO/src-tauri/target/x86_64-pc-windows-msvc/release -maxdepth 1 -name '*.exe' | head -1)
 test -n "$EXE" && test $(wc -c < "$EXE") -gt 8000000 || { echo BUILD-FAILED-NO-EXE; exit 1; }
 echo "exe: $EXE ($(wc -c < "$EXE") bytes)"
