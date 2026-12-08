@@ -42,6 +42,9 @@ window.I18N = {
     'Saved in Downloads\\Wink Relay': 'ذخیره شد در Downloads\\Wink Relay',
     'Receiving “{name}” failed': 'دریافت «{name}» ناموفق بود',
     'Today': 'امروز',
+    'Open it': 'بازش کن',
+    'Could not send — check the internet': 'نفرستاد — اینترنت را چک کن',
+    'Could not send': 'نفرستاد',
 
     // ---- static tray / menu titles (index.html)
     'Back to now playing': 'برگرد به آهنگ در حال پخش',

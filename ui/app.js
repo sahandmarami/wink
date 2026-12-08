@@ -82,7 +82,7 @@ const st = {
   stackKind: 'notifs',                             // what the stack under the pill lists: 'notifs' | 'files' | 'clips'
   stackTab: 'notes',                               // inside the notes panel: 'notes' | 'tasks'
   bt: { devices: [], busy: false },                // the bluetooth panel's cache
-  relay: { tab: 'bale', all: null, status: null, loaded: false, timer: null, stick: true }, // the phone ⇄ PC mailbox panel
+  relay: { tab: 'bale', all: null, status: null, loaded: false, timer: null, stick: true, thumbs: {} }, // the phone ⇄ PC mailbox panel
   workQ: {},                                       // what is half-typed in the work panel's input, per tab
   tasks: [],                                       // the to-do list, persisted as the settings key "tasks"
   batPct: null, batCharging: false,
@@ -2009,6 +2009,14 @@ function relayIcon(name) {
   if (['mp3', 'm4a', 'wav', 'flac', 'ogg', 'oga'].includes(e)) return 'note';
   return 'file';
 }
+function relayMime(name) {
+  const e = (name || '').split('.').pop().toLowerCase();
+  if (e === 'png') return 'png';
+  if (e === 'webp') return 'webp';
+  if (e === 'gif') return 'gif';
+  if (e === 'bmp') return 'bmp';
+  return 'jpeg';
+}
 function renderRelay() {
   $('#stack-clear').classList.add('hidden');
   // head: the title, the two messenger tabs, and a close (the relay panel, like the vault, stays open)
@@ -2121,6 +2129,27 @@ function renderRelay() {
       const why = document.createElement('div'); why.className = 'relay-why'; why.textContent = m.why || '';
       bub.append(body, why, clock(m.at));
     } else {
+      const isImg = m.path && relayIcon(m.name) === 'image';
+      // a real messenger shows the picture itself: small ones become inline previews
+      if (isImg && st.relay.thumbs[m.path]) {
+        bub.classList.add('img');
+        const img = document.createElement('img'); img.className = 'relay-thumb'; img.alt = m.name; img.src = st.relay.thumbs[m.path];
+        bub.append(img, clock(m.at));
+        row.title = tr('Open it');
+        row.addEventListener('click', () => window.qazi.relayOpenFile(m.path));
+        row.appendChild(bub);
+        card.appendChild(row);
+        return;
+      }
+      if (isImg && !st.relay.thumbs['load:' + m.path]) {
+        st.relay.thumbs['load:' + m.path] = true;
+        window.qazi.relayReadFile(m.path).then((b64) => {
+          if (b64) {
+            st.relay.thumbs[m.path] = 'data:image/' + relayMime(m.name) + ';base64,' + b64;
+            if (st.stackOpen && st.stackKind === 'relay') renderStack();
+          }
+        });
+      }
       const ic = document.createElement('span'); ic.className = 'relay-ficon'; ic.innerHTML = svg(relayIcon(m.name));
       const nm = document.createElement('b'); nm.textContent = m.name || 'file';
       const meta = document.createElement('span'); meta.className = 'dim';
@@ -2150,6 +2179,7 @@ function renderRelay() {
       window.qazi.relaySendText(tag, t).then((r) => {
         send.disabled = false;
         if (r && r.ok) { inp.value = ''; st.relay.loaded = false; renderStack(); }
+        else showHud('send', tr('Relay'), tr('Could not send — check the internet'), 3200, 'red');
       });
     };
     send.addEventListener('click', doSend);
@@ -2160,6 +2190,8 @@ function renderRelay() {
       window.qazi.relaySendFile(tag).then((r) => {
         attach.disabled = false;
         if (r && r.ok) { st.relay.loaded = false; renderStack(); }
+        else if (r && r.state === 'cancelled') { /* the user closed the picker */ }
+        else showHud('send', tr('Relay'), (r && r.why ? r.why + ' — ' : '') + tr('Could not send'), 3600, 'red');
       });
     });
     bar.append(attach, inp, send);

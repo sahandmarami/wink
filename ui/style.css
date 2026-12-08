@@ -469,6 +469,9 @@ body.lang-fa .row.tour .lbl .dim { line-height: 1.45; }
 .relay-ficon svg { width: 17px; height: 17px; }
 .relay-saved { font-size: 10px; opacity: .6; }
 .relay-why { font-size: 10px; opacity: .75; direction: ltr; text-align: left; word-break: break-all; }
+.relay-row .bubble.img { padding: 4px 4px 5px; max-width: 240px; }
+.relay-thumb { display: block; width: 100%; max-width: 232px; max-height: 300px; object-fit: cover; border-radius: 12px; }
+.relay-row .bubble.img .relay-time { padding: 1px 6px 0; }
 .relay-setup { display: flex; gap: 7px; margin-top: 8px; }
 .relay-token { flex: 1; min-width: 0; background: rgba(255, 255, 255, .07); color: #fff; border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; padding: 7px 11px; font: inherit; font-size: 12px; outline: none; }
 .relay-token:focus { border-color: rgba(72, 140, 255, .6); }

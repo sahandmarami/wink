@@ -271,8 +271,9 @@ pub fn send_file(tag: &str, path: &str) -> Value {
     if cid == 0 {
         return json!({ "ok": false, "state": "no-chat" });
     }
-    let Ok(meta) = std::fs::metadata(path) else { return json!({ "ok": false, "state": "unreadable" }) };
-    if meta.len() > 48 * 1024 * 1024 {
+    // Rust reads the file itself: the picked path may carry Persian digits curl cannot open
+    let Ok(bytes) = std::fs::read(path) else { return json!({ "ok": false, "state": "unreadable" }) };
+    if bytes.len() > 48 * 1024 * 1024 {
         return json!({ "ok": false, "state": "too-big" }); // the Bot API takes documents up to 50 MB
     }
     let name = std::path::Path::new(path).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
@@ -287,15 +288,86 @@ pub fn send_file(tag: &str, path: &str) -> Value {
         "ogg" | "oga" => ("sendVoice", "voice"),
         _ => ("sendDocument", "document"),
     };
-    let form_field = |m: &str| vec![format!("chat_id={cid}"), format!("{m}=@\"{path}\";filename=\"{name}\"")];
-    let ok = call(tag, method, None, Some(form_field(field)))
-        .map(|v| v["ok"].as_bool() == Some(true)).unwrap_or(false)
-        || call(tag, "sendDocument", None, Some(form_field("document")))
-            .map(|v| v["ok"].as_bool() == Some(true)).unwrap_or(false);
-    if ok {
-        push(json!({ "m": tag, "mine": true, "kind": "file", "name": name, "size": meta.len(), "path": path, "at": sys::now_ms() }));
+    let mut why = String::new();
+    let mut ok = upload(tag, method, field, &name, mime_of(&ext), &bytes)
+        .map(|_| true).unwrap_or_else(|e| { why = e; false });
+    if !ok {
+        ok = upload(tag, "sendDocument", "document", &name, "application/octet-stream", &bytes)
+            .map(|_| true).unwrap_or_else(|e| { why = e; false });
     }
-    json!({ "ok": ok, "state": if ok { "sent" } else { "failed" } })
+    if ok {
+        push(json!({ "m": tag, "mine": true, "kind": "file", "name": name, "size": bytes.len() as u64, "path": path, "at": sys::now_ms() }));
+    }
+    json!({ "ok": ok, "state": if ok { "sent" } else { "failed" }, "why": why })
+}
+
+/// One multipart upload: the file's bytes ride on curl's STDIN (`-F "field=@-;filename=…"`).
+/// curl's own @file reading fails on non-ASCII paths — the same Windows encoding trap the
+/// receive side had, mirrored: the user's screenshots literally carry Persian digits. With
+/// stdin curl sends a plain Content-Length (verified locally), no chunked trickery.
+fn upload(tag: &str, method: &str, field: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let t = token(tag);
+    if t.is_empty() {
+        return Err("no token".into());
+    }
+    let url = format!("{}/bot{}/{}", api(tag), t, method);
+    let mut c = std::process::Command::new(curl_path());
+    c.creation_flags(CREATE_NO_WINDOW)
+        .arg("-sS").arg("-m").arg("150").arg("-X").arg("POST")
+        .arg("-F").arg(format!("chat_id={}", chat_id(tag)))
+        .arg("-F").arg(format!("{field}=@-;filename=\"{name}\";type={mime}"))
+        .arg(&url)
+        .stdin(std::process::Stdio::piped());
+    let mut child = c.spawn().map_err(|e| format!("spawn: {e}"))?;
+    let mut inp = child.stdin.take().ok_or("no stdin")?;
+    inp.write_all(bytes).map_err(|e| format!("pipe: {e}"))?;
+    drop(inp); // curl sees EOF and finishes the part
+    let out = child.wait_with_output().map_err(|e| format!("wait: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("curl {}: {}", out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stderr).chars().take(80).collect::<String>()));
+    }
+    let v: Value = serde_json::from_str(&String::from_utf8_lossy(&out.stdout)).map_err(|_| "bad-answer".to_string())?;
+    if v["ok"].as_bool() == Some(true) {
+        Ok(())
+    } else {
+        Err(v["description"].as_str().unwrap_or("refused").chars().take(70).collect())
+    }
+}
+
+fn mime_of(ext: &str) -> &'static str {
+    match ext {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "mp4" => "video/mp4",
+        "mkv" => "video/x-matroska",
+        "mov" => "video/quicktime",
+        "m4v" => "video/x-m4v",
+        "avi" => "video/x-msvideo",
+        "wmv" => "video/x-ms-wmv",
+        "3gp" => "video/3gpp",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "ogg" | "oga" => "audio/ogg",
+        _ => "application/octet-stream",
+    }
+}
+
+/// base64 of a picture on disk, for inline previews in the chat. Only images, only small ones:
+/// this hands bytes to the webview, so keep both a type and a size gate on it.
+pub fn read_file_b64(path: &str) -> Option<String> {
+    use base64::Engine;
+    let ext = std::path::Path::new(path).extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp") {
+        return None;
+    }
+    if std::fs::metadata(path).map(|m| m.len()).unwrap_or(u64::MAX) > 12 * 1024 * 1024 {
+        return None;
+    }
+    std::fs::read(path).ok().map(|b| base64::engine::general_purpose::STANDARD.encode(b))
 }
 
 // ---------------------------------------------------------------- page-facing

@@ -221,18 +221,34 @@ fn relay_set(tag: String, token: String) -> Value {
 fn relay_send_text(tag: String, text: String) -> Value {
     relay::send_text(&tag, &text)
 }
+// async + spawn_blocking: the file dialog must never sit on the UI thread, or the window can
+// freeze while the picker is open and the pick never comes back
 #[tauri::command]
-fn relay_send_file(tag: String, path: Option<String>) -> Value {
-    let picked = match path {
-        Some(p) => Some(p),
-        None => rfd::FileDialog::new().set_title("Send to the phone").pick_file().map(|p| p.to_string_lossy().to_string()),
-    };
-    let Some(p) = picked else { return serde_json::json!({ "state": "cancelled" }) };
-    relay::send_file(&tag, &p)
+async fn relay_send_file(tag: String, path: Option<String>) -> Value {
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = match path {
+            Some(p) => Some(p),
+            None => rfd::FileDialog::new().set_title("Send to the phone").pick_file().map(|p| p.to_string_lossy().to_string()),
+        };
+        let Some(p) = picked else { return serde_json::json!({ "state": "cancelled" }) };
+        relay::send_file(&tag, &p)
+    })
+    .await
+    .unwrap_or(serde_json::json!({ "state": "failed", "why": "dialog" }))
 }
 #[tauri::command]
 fn relay_reveal(path: String) {
     sys::reveal_in_folder(&path)
+}
+// inline chat previews: only images, only small ones (the gate lives in relay::read_file_b64)
+#[tauri::command]
+fn relay_read_file(path: String) -> Option<String> {
+    relay::read_file_b64(&path)
+}
+// a tap on a picture in the chat opens it in the default viewer
+#[tauri::command]
+fn relay_open_file(path: String) {
+    sys::shell_open(&path, None)
 }
 #[tauri::command]
 fn relay_open_dir(tag: String) -> bool {
@@ -538,7 +554,7 @@ fn main() {
             vault_list, vault_generate, vault_save, vault_edit, fg_context, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out,
             wupdate_status, wupdate_set, netlock_list, netlock_set,
             bt_list, bt_diag, bt_connect, bt_unpair, bt_send,
-            relay_status, relay_list, relay_set, relay_paste, relay_send_text, relay_send_file, relay_reveal, relay_open_dir
+            relay_status, relay_list, relay_set, relay_paste, relay_send_text, relay_send_file, relay_reveal, relay_open_dir, relay_read_file, relay_open_file
         ])
         .setup(move |app| {
             let _ = sys::APP.set(app.handle().clone());
