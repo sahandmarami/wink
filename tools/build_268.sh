@@ -70,33 +70,37 @@ if ! test -f $TS/lib/libtinfo.so.5; then
   DB=$(ls libtinfo5*.deb 2>/dev/null | head -1)
   test -n "$DB" || { echo "tinfo deb missing (llvm may fail)"; }
   if test -n "$DB"; then
-    DN=$(ar t "$DB" | grep '^data\.tar' | head -1)
-    ar x "$DB" "$DN"
-    case "$DN" in
-      *.zst)
-        python3 -m pip install --quiet zstandard >/dev/null 2>&1
-        python3 - "$DN" <<'PYZ'
-import sys, tarfile
-try:
+    python3 -m pip install --quiet zstandard >/dev/null 2>&1 || true
+    python3 - "$DB" <<'PYZ'
+import sys, tarfile, io
+data = open(sys.argv[1], 'rb').read()
+assert data[:8] == b'!<arch>\n', 'not an ar'
+pos, member = 8, None
+while pos < len(data):
+    hdr = data[pos:pos+60]
+    nm = hdr[:16].decode().strip().rstrip('/')
+    sz = int(hdr[48:58].decode().strip())
+    body = data[pos+60:pos+60+sz]
+    pos += 60 + sz + (sz % 2)
+    if nm.startswith('data.tar'):
+        member = (nm, body)
+name, body = member
+print('data member:', name)
+if name.endswith('.xz'):
+    import lzma
+    raw = lzma.decompress(body)
+elif name.endswith('.zst'):
     import zstandard
-    dctx = zstandard.ZstdDecompressor()
-    raw = dctx.stream_reader(open(sys.argv[1], 'rb')).read()
-    import io
-    tf = tarfile.open(fileobj=io.BytesIO(raw))
-    for m in tf.getmembers():
-        if m.name.endswith('libtinfo.so.5'):
-            open('/home/z/my-project/tmp-setup/lib/libtinfo.so.5','wb').write(tf.extractfile(m).read())
-            print('tinfo extracted (zst)')
+    raw = zstandard.ZstdDecompressor().stream_reader(io.BytesIO(body)).read()
+else:
+    raw = body
+tf = tarfile.open(fileobj=io.BytesIO(raw))
+for m in tf.getmembers():
+    if m.name.endswith('libtinfo.so.5'):
+        open('/home/z/my-project/tmp-setup/lib/libtinfo.so.5','wb').write(tf.extractfile(m).read())
+        print('tinfo.so.5 written')
 PYZ
-        ;;
-      *)
-        xz -dc "$DN" > data.plain.tar
-        tar -xf data.plain.tar ./lib/x86_64-linux-gnu/libtinfo.so.5 2>/dev/null || tar -xf data.plain.tar lib/x86_64-linux-gnu/libtinfo.so.5 2>/dev/null || true
-        cp lib/x86_64-linux-gnu/libtinfo.so.5 $TS/lib/libtinfo.so.5 2>/dev/null || true
-        rm -f data.plain.tar
-        ;;
-    esac
-    rm -f "$DN" "$DB" tinfo.deb
+    rm -f "$DB" tinfo.deb data.tar.*
   fi
 fi
 if test -f $TS/lib/libtinfo.so.5; then
