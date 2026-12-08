@@ -46,6 +46,7 @@ window.I18N = {
     'Right-click to pin': 'راست‌کلیک: سنجاق',
     'Pinned messages': 'سنجاق‌شده‌ها',
     'Unpin': 'برداشتن سنجاق',
+    'The messenger hit a snag': 'پیام‌رسان خطا داد — دوباره باز کن',
     'Could not send — check the internet': 'نفرستاد — اینترنت را چک کن',
     'Could not send': 'نفرستاد',
 

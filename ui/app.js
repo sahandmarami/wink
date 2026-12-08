@@ -2004,6 +2004,7 @@ function fmtRelaySize(n) {
 }
 // pinned messages, per bot: right-click a text bubble to pin or unpin; the bar above the chat
 // lists them and a click scrolls back to the message. They live in localStorage.
+let relayPinsCache = null;
 function relayPins(tag) {
   if (relayPinsCache === null) {
     try { relayPinsCache = JSON.parse(localStorage.getItem('winkRelayPins') || '{}'); }
@@ -2042,6 +2043,15 @@ function relayMime(name) {
   return 'jpeg';
 }
 function renderRelay() {
+  try { renderRelayInner(); }
+  catch (e) {
+    stackList.textContent = '';
+    const c = document.createElement('div'); c.className = 'relay-empty';
+    c.textContent = tr('The messenger hit a snag') + ' (' + (e && e.message ? e.message : e) + ')';
+    stackList.appendChild(c);
+  }
+}
+function renderRelayInner() {
   $('#stack-clear').classList.add('hidden');
   // head: the title, the two messenger tabs, and a close (the relay panel, like the vault, stays open)
   stackHead.dataset.kind = 'relay'; stackHead.textContent = ''; stackHead.classList.add('on');

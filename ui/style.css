@@ -480,6 +480,27 @@ body.lang-fa .row.tour .lbl .dim { line-height: 1.45; }
 .relay-pinmark { font-size: 9px; opacity: .85; }
 .relay-row.flash .bubble { animation: relayflash 1.3s ease; }
 @keyframes relayflash { 0%, 55% { background: rgba(255,196,66,.3); } 100% { } }
+
+/* ===== 2.6.10: the stack becomes a solid phone-like page — no text ever floats bare on the
+   desktop again. Solid colors everywhere: the wallpaper, the header pills, the chips, the
+   bubbles, the day chips, the empty states, the pinned bar. ===== */
+#stack { background: #17212b; border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.07); padding-bottom: 12px; }
+#stack-list { max-height: 430px; }
+#stack .row.empty, #stack .row.note { background: #0e1621; border-radius: 12px; padding: 10px 12px; }
+.row .chip { background: #232e3c; }
+.row .chip.off { background: #1c2530; }
+.relay-status { background: #0e1621; border-radius: 14px; padding: 6px 10px; }
+.relay-status .chip { background: #000; }
+.relay-status svg { opacity: .8; }
+.relay-day { align-self: center; background: #0e1621; border-radius: 10px; padding: 3px 12px; }
+.relay-empty { background: #0e1621; border-radius: 14px; padding: 16px 14px; text-align: center; }
+.relay-pinbar { background: #0e1621; border-radius: 12px; padding: 6px 8px; }
+.relay-pinchip { background: #2c3a4b; }
+.relay-row .bubble { background: #182533; border-radius: 14px; padding: 7px 11px; }
+.relay-row.mine .bubble { background: #2b5278; }
+.relay-row .bubble.done { background: #1f3a52; }
+#stack-head .search, #stack-head .seg.work, .relay-token, .relay-go { background: #0e1621; }
+#stack-head .seg.work { background: #000; }
 .relay-setup { display: flex; gap: 7px; margin-top: 8px; }
 .relay-token { flex: 1; min-width: 0; background: rgba(255, 255, 255, .07); color: #fff; border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; padding: 7px 11px; font: inherit; font-size: 12px; outline: none; }
 .relay-token:focus { border-color: rgba(72, 140, 255, .6); }
