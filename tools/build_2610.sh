@@ -216,7 +216,8 @@ python3 - <<'RELPY'
 import json, urllib.request, os
 TOK = os.environ['GH_TOK']
 H = {'Authorization': 'Bearer ' + TOK, 'Accept': 'application/vnd.github+json'}
-body = ("The messenger opens again (a crash from 2.6.9 killed it) and the whole panel is now a solid phone-like chat page: dark wallpaper, proper bubbles, every text on a real background. "The installer is back, now writing into Program Files with a real uninstaller in the Settings app. "
+body = ("The messenger opens again (a crash from 2.6.10 killed it) and the whole panel is now a solid phone-like chat page: dark wallpaper, real bubbles, and every text sits on a proper background. "
+        "The installer is back, now writing into Program Files with a real uninstaller in the Settings app. "
         "The phone-to-laptop messenger got message pinning: right-click a text to pin it, the pinned bar sits "
         "above the chat. Background traffic is far lighter (long-poll instead of a request every 1.5 seconds), "
         "photo uploads no longer stall at zero bytes on some mobile networks, and the updater can never again "
