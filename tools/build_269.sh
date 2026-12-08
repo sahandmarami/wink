@@ -44,12 +44,13 @@ if ! (test -x $TS/bin/lld-link && test -x $TS/bin/llvm-rc); then
   done
   test "$ok" = "1" || { echo LLVM-DL-FAILED; exit 1; }
   mv LLVM.partial LLVM.tar.xz
-  echo "decompressing..."
-  xz -dc LLVM.tar.xz > LLVM.plain.tar
+  echo "streaming (no 6 GB intermediate tar — the disk is small)..."
+  members=""
   for t in lld-link lld llvm-ar llvm-cvtres llvm-lib llvm-rc llvm-ml llvm-nm llvm-readobj llvm-pdbutil llvm-objcopy llvm-dlltool; do
-    tar -xf LLVM.plain.tar -C "$TS/bin" --strip-components=2 "clang+llvm-18.1.8-x86_64-linux-gnu-ubuntu-18.04/bin/$t" 2>/dev/null || echo "tar: $t missing"
+    members="$members clang+llvm-18.1.8-x86_64-linux-gnu-ubuntu-18.04/bin/$t"
   done
-  rm -f LLVM.tar.xz LLVM.plain.tar
+  xz -dc LLVM.tar.xz | tar -x -C "$TS/bin" --strip-components=2 $members 2>/dev/null || echo "tar: some members skipped"
+  rm -f LLVM.tar.xz
   test -x $TS/bin/lld-link && test -x $TS/bin/llvm-rc || { echo LLVM-EXTRACT-FAILED; exit 1; }
 fi
 export PATH=$TS/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:$TS/bin:$TS/cargo/bin:$PATH
