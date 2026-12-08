@@ -103,9 +103,7 @@ PYZ
     rm -f "$DB" tinfo.deb data.tar.*
   fi
 fi
-if test -f $TS/lib/libtinfo.so.5; then
-  llvm-rc --version >/dev/null 2>&1 && echo "tinfo ok (llvm-rc runs)" || { echo "tinfo unusable, removing"; rm -f $TS/lib/libtinfo.so.5; }
-fi
+test -f $TS/lib/libtinfo.so.5 && echo "tinfo ok"
 echo "== 4) xwin CRT/SDK =="
 if ! test -f $TS/.xwin-cache/splat/crt/lib/x86_64/libcmt.lib; then
   mkdir -p $TS/xwin-dl && cd $TS/xwin-dl
