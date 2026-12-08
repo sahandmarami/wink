@@ -2179,6 +2179,7 @@ function renderRelayInner() {
         bub.classList.add('pinned');
       }
       bub.append(clock(m.at));
+      if (m.mine) { const tick = document.createElement('span'); tick.className = 'relay-tick'; tick.textContent = '\u2713'; tick.title = tr('Delivered'); bub.append(tick); }
       row.title = tr('Tap to copy') + ' · ' + tr('Right-click to pin');
       row.addEventListener('click', () => { window.qazi.copy(m.text); bub.classList.add('done'); setTimeout(() => bub.classList.remove('done'), 900); });
       row.addEventListener('contextmenu', (e) => { e.preventDefault(); relayTogglePin(tag, m); });
@@ -2187,6 +2188,12 @@ function renderRelayInner() {
       const body = document.createElement('div'); body.className = 'relay-text';
       body.textContent = tr('Receiving “{name}” failed', { name: m.name || '' });
       const why = document.createElement('div'); why.className = 'relay-why'; why.textContent = m.why || '';
+      bub.append(body, why, clock(m.at));
+    } else if (m.kind === 'sendfail') {
+      // a message that never reached the phone, shown in the chat where it cannot be missed
+      row.classList.add('sendfail');
+      const body = document.createElement('div'); body.className = 'relay-text'; body.textContent = m.text || '';
+      const why = document.createElement('div'); why.className = 'relay-why'; why.textContent = m.why || tr('Not delivered');
       bub.append(body, why, clock(m.at));
     } else {
       const isImg = m.path && relayIcon(m.name) === 'image';
@@ -2207,8 +2214,10 @@ function renderRelayInner() {
           if (b64) {
             st.relay.thumbs[m.path] = 'data:image/' + relayMime(m.name) + ';base64,' + b64;
             if (st.stackOpen && st.stackKind === 'relay') renderStack();
+          } else {
+            delete st.relay.thumbs['load:' + m.path];
           }
-        });
+        }).catch(() => { delete st.relay.thumbs['load:' + m.path]; });
       }
       const ic = document.createElement('span'); ic.className = 'relay-ficon'; ic.innerHTML = svg(relayIcon(m.name));
       const nm = document.createElement('b'); nm.textContent = m.name || 'file';
@@ -2225,7 +2234,8 @@ function renderRelayInner() {
     row.appendChild(bub);
     card.appendChild(row);
   });
-  if (st.relay.stick !== false) stackList.scrollTop = stackList.scrollHeight; // hug the bottom like a chat
+  if (st.relay.stick !== false) stackList.scrollTop = stackList.scrollHeight;
+  if (st.relay.wantBottom) { stackList.scrollTop = stackList.scrollHeight; st.relay.wantBottom = false; } // hug the bottom like a chat
   // the answer bar: text back or a file, straight to the phone
   if (inf.chat) {
     const bar = document.createElement('div'); bar.className = 'relay-bar';
@@ -2238,8 +2248,14 @@ function renderRelayInner() {
       send.disabled = true;
       window.qazi.relaySendText(tag, t).then((r) => {
         send.disabled = false;
-        if (r && r.ok) { inp.value = ''; st.relay.loaded = false; renderStack(); }
-        else showHud('send', tr('Relay'), tr('Could not send — check the internet'), 3200, 'red');
+        if (r && r.ok) { inp.value = ''; st.relay.wantBottom = true; st.relay.loaded = false; renderStack(); }
+        else {
+          const why = r && r.state === 'no-chat' ? tr('Send /start to the bot from the phone first') : (r && r.why ? r.why : tr('Could not send — check the internet'));
+          if (!st.relay.all) st.relay.all = [];
+          st.relay.all.push({ m: tag, mine: true, kind: 'sendfail', text: t, why, at: Date.now() });
+          st.relay.wantBottom = true;
+          renderStack();
+        }
       });
     };
     send.addEventListener('click', doSend);

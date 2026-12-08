@@ -501,6 +501,13 @@ body.lang-fa .row.tour .lbl .dim { line-height: 1.45; }
 .relay-row .bubble.done { background: #1f3a52; }
 #stack-head .search, #stack-head .seg.work, .relay-token, .relay-go { background: #0e1621; }
 #stack-head .seg.work { background: #000; }
+
+/* ===== 2.6.11: photos show whole instead of being cropped, failed sends appear in the chat,
+   sent texts carry a delivered tick ===== */
+.relay-thumb { width: auto; max-width: 292px; max-height: 340px; object-fit: contain; }
+.relay-row .bubble.img { padding: 4px; }
+.relay-tick { color: #7ee787; font-size: 10px; margin-right: 3px; }
+.relay-row.sendfail .bubble { background: #3a1d22; box-shadow: 0 0 0 1px rgba(255,92,92,.45) inset; }
 .relay-setup { display: flex; gap: 7px; margin-top: 8px; }
 .relay-token { flex: 1; min-width: 0; background: rgba(255, 255, 255, .07); color: #fff; border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; padding: 7px 11px; font: inherit; font-size: 12px; outline: none; }
 .relay-token:focus { border-color: rgba(72, 140, 255, .6); }

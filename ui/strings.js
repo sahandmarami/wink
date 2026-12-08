@@ -47,6 +47,9 @@ window.I18N = {
     'Pinned messages': 'سنجاق‌شده‌ها',
     'Unpin': 'برداشتن سنجاق',
     'The messenger hit a snag': 'پیام‌رسان خطا داد — دوباره باز کن',
+    'Delivered': 'رسید',
+    'Not delivered': 'نرسید',
+    'Send /start to the bot from the phone first': 'اول از گوشی به بات پیام بده (/start)، بعد ارسال کار می‌کند',
     'Could not send — check the internet': 'نفرستاد — اینترنت را چک کن',
     'Could not send': 'نفرستاد',
 
