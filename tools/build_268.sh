@@ -44,11 +44,13 @@ if ! (test -x $TS/bin/lld-link && test -x $TS/bin/llvm-rc); then
   done
   test "$ok" = "1" || { echo LLVM-DL-FAILED; exit 1; }
   mv LLVM.partial LLVM.tar.xz
+  echo "decompressing..."
+  xz -dc LLVM.tar.xz > LLVM.plain.tar
   for t in lld-link lld llvm-ar llvm-cvtres llvm-lib llvm-rc llvm-ml llvm-nm llvm-readobj llvm-pdbutil llvm-objcopy llvm-dlltool; do
-    tar -xf LLVM.tar.xz -C "$TS/bin" --strip-components=2 "clang+llvm-18.1.8-x86_64-linux-gnu-ubuntu-18.04/bin/$t" 2>/dev/null || echo "tar: $t missing"
+    tar -xf LLVM.plain.tar -C "$TS/bin" --strip-components=2 "clang+llvm-18.1.8-x86_64-linux-gnu-ubuntu-18.04/bin/$t" 2>/dev/null || echo "tar: $t missing"
   done
+  rm -f LLVM.tar.xz LLVM.plain.tar
   test -x $TS/bin/lld-link && test -x $TS/bin/llvm-rc || { echo LLVM-EXTRACT-FAILED; exit 1; }
-  rm -f LLVM.tar.xz
 fi
 export PATH=$TS/bin:$TS/cargo/bin:$PATH
 export LD_LIBRARY_PATH=$TS/lib
@@ -56,17 +58,44 @@ test -x $TS/bin/lld-link && test -x $TS/bin/llvm-rc && echo "llvm ok"
 echo "== 3) libtinfo5 =="
 if ! test -f $TS/lib/libtinfo.so.5; then
   cd $TS
-  for u in \
-    "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb" \
-    "http://archive.ubuntu.com/ubuntu/pool/main/n/ncurses/libtinfo5_6.1-1ubuntu1.18.04_amd64.deb" \
-    "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2_amd64.deb"; do
-    curl -sSfL -o tinfo.deb "$u" && echo "got $u" && break || echo "try failed: $u"
-  done
-  DN=$(ar t tinfo.deb | grep '^data\.tar' | head -1)
-  ar x tinfo.deb "$DN"
-  tar -xf "$DN" ./lib/x86_64-linux-gnu/libtinfo.so.5 2>/dev/null || tar -xf "$DN" lib/x86_64-linux-gnu/libtinfo.so.5
-  cp lib/x86_64-linux-gnu/libtinfo.so.5 $TS/lib/libtinfo.so.5
-  rm -f tinfo.deb "$DN"
+  (apt download libtinfo5 >/dev/null 2>&1 && ls libtinfo5*.deb >/dev/null 2>&1) || {
+    for u in \
+      "http://archive.ubuntu.com/ubuntu/pool/main/n/ncurses/libtinfo5_6.1-1ubuntu1.18.04_amd64.deb" \
+      "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb"; do
+      curl -sSfL -o tinfo.deb "$u" && cp tinfo.deb libtinfo5.deb && echo "got $u" && break || echo "try failed: $u"
+    done
+  }
+  DB=$(ls libtinfo5*.deb 2>/dev/null | head -1)
+  test -n "$DB" || { echo "tinfo deb missing (llvm may fail)"; }
+  if test -n "$DB"; then
+    DN=$(ar t "$DB" | grep '^data\.tar' | head -1)
+    ar x "$DB" "$DN"
+    case "$DN" in
+      *.zst)
+        python3 -m pip install --quiet zstandard >/dev/null 2>&1
+        python3 - "$DN" <<'PYZ'
+import sys, tarfile
+try:
+    import zstandard
+    dctx = zstandard.ZstdDecompressor()
+    raw = dctx.stream_reader(open(sys.argv[1], 'rb')).read()
+    import io
+    tf = tarfile.open(fileobj=io.BytesIO(raw))
+    for m in tf.getmembers():
+        if m.name.endswith('libtinfo.so.5'):
+            open('/home/z/my-project/tmp-setup/lib/libtinfo.so.5','wb').write(tf.extractfile(m).read())
+            print('tinfo extracted (zst)')
+PYZ
+        ;;
+      *)
+        xz -dc "$DN" > data.plain.tar
+        tar -xf data.plain.tar ./lib/x86_64-linux-gnu/libtinfo.so.5 2>/dev/null || tar -xf data.plain.tar lib/x86_64-linux-gnu/libtinfo.so.5 2>/dev/null || true
+        cp lib/x86_64-linux-gnu/libtinfo.so.5 $TS/lib/libtinfo.so.5 2>/dev/null || true
+        rm -f data.plain.tar
+        ;;
+    esac
+    rm -f "$DN" "$DB" tinfo.deb
+  fi
 fi
 test -f $TS/lib/libtinfo.so.5 && echo "tinfo ok"
 echo "== 4) xwin CRT/SDK =="
