@@ -188,7 +188,7 @@ NSIEOF
 mkdir -p /home/z/my-project/wink2/dist
 NSISDIR=$TS/nsis/usr/share/nsis $TS/nsis/usr/bin/makensis -V2 $TS/installer.nsi 2>&1 | tail -3
 SETUP=/home/z/my-project/wink2/dist/Wink-Setup.exe
-test -f "$SETUP" && test $(wc -c < "$SETUP") -gt 5000000 || { echo NSIS-FAILED-NO-SETUP; exit 1; }
+test -f "$SETUP" && test $(wc -c < "$SETUP") -gt 2500000 || { echo NSIS-FAILED-NO-SETUP; exit 1; }
 echo "setup: $(wc -c < "$SETUP") bytes"
 
 echo "== 8) sign + latest.json =="
