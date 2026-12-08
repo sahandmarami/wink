@@ -240,6 +240,13 @@ fn download(tag: &str, file_id: &str) -> Result<(PathBuf, u64), String> {
         }
     }
     let Some(bytes) = bytes else { return Err(last_err) };
+    // a sender's app can re-label a png as .jpg on the way: if the bytes are really a PNG,
+    // name the file honestly so it previews and opens right
+    let fname = if fname.to_lowercase().ends_with(".jpg") && bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        format!("{}png", &fname[..fname.len() - 4])
+    } else {
+        fname
+    };
     let to = dedupe(&dir(tag), &fname);
     std::fs::write(&to, &bytes).map_err(|e| format!("save: {e}"))?;
     Ok((to, bytes.len() as u64))

@@ -508,6 +508,11 @@ body.lang-fa .row.tour .lbl .dim { line-height: 1.45; }
 .relay-row .bubble.img { padding: 4px; }
 .relay-tick { color: #7ee787; font-size: 10px; margin-right: 3px; }
 .relay-row.sendfail .bubble { background: #3a1d22; box-shadow: 0 0 0 1px rgba(255,92,92,.45) inset; }
+
+/* 2.6.12: the right-click menu inside the chat */
+.relay-ctx { position: fixed; z-index: 99; background: #0e1621; border: 1px solid #2c3a4b; border-radius: 10px; padding: 4px; min-width: 130px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.relay-ctx-item { padding: 7px 12px; border-radius: 7px; cursor: pointer; color: #e8edf2; font-size: 12px; }
+.relay-ctx-item:hover { background: #2b5278; }
 .relay-setup { display: flex; gap: 7px; margin-top: 8px; }
 .relay-token { flex: 1; min-width: 0; background: rgba(255, 255, 255, .07); color: #fff; border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; padding: 7px 11px; font: inherit; font-size: 12px; outline: none; }
 .relay-token:focus { border-color: rgba(72, 140, 255, .6); }

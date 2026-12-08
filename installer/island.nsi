@@ -72,6 +72,8 @@ Section "Install"
   CopyFiles /SILENT "$INSTDIR\${EXE}" "$INSTDIR\${OLD_EXE}"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
+  ; boot with Windows again: installs used to delete the old Run entries without writing this one
+  WriteRegStr HKCU "${RUN}" "${NAME}" '"$INSTDIR\${EXE}"'
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "${NAME}"
   WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\${EXE}"

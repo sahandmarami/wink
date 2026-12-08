@@ -2051,6 +2051,24 @@ function renderRelay() {
     stackList.appendChild(c);
   }
 }
+function relayCtx(x, y, items) {
+  let m = $('#relay-ctx'); if (m) m.remove();
+  m = document.createElement('div'); m.id = 'relay-ctx';
+  items.forEach((it) => {
+    const b = document.createElement('div'); b.className = 'relay-ctx-item';
+    b.textContent = it.label;
+    b.addEventListener('click', () => { m.remove(); clean(); it.fn(); });
+    m.appendChild(b);
+  });
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(6, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
+  m.style.top = Math.max(6, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
+  const clean = () => { document.removeEventListener('mousedown', away, true); document.removeEventListener('keydown', esc, true); };
+  const away = (e) => { if (!m.contains(e.target)) { m.remove(); clean(); } };
+  const esc = (e) => { if (e.key === 'Escape') { m.remove(); clean(); } };
+  setTimeout(() => { document.addEventListener('mousedown', away, true); document.addEventListener('keydown', esc, true); }, 0);
+}
 function renderRelayInner() {
   $('#stack-clear').classList.add('hidden');
   // head: the title, the two messenger tabs, and a close (the relay panel, like the vault, stays open)
@@ -2182,7 +2200,13 @@ function renderRelayInner() {
       if (m.mine) { const tick = document.createElement('span'); tick.className = 'relay-tick'; tick.textContent = '\u2713'; tick.title = tr('Delivered'); bub.append(tick); }
       row.title = tr('Tap to copy') + ' · ' + tr('Right-click to pin');
       row.addEventListener('click', () => { window.qazi.copy(m.text); bub.classList.add('done'); setTimeout(() => bub.classList.remove('done'), 900); });
-      row.addEventListener('contextmenu', (e) => { e.preventDefault(); relayTogglePin(tag, m); });
+      row.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      relayCtx(e.clientX, e.clientY, [
+        { label: tr('Copy'), fn: () => { window.qazi.copy(m.text); bub.classList.add('done'); setTimeout(() => bub.classList.remove('done'), 500); } },
+        { label: pinned ? tr('Unpin') : tr('Pin'), fn: () => relayTogglePin(tag, m) },
+      ]);
+    });
     } else if (m.kind === 'error') {
       bub.classList.add('err');
       const body = document.createElement('div'); body.className = 'relay-text';
@@ -2259,7 +2283,16 @@ function renderRelayInner() {
       });
     };
     send.addEventListener('click', doSend);
+    // this is what makes the field typable: without typing mode the island window keeps
+    // WS_EX_NOACTIVATE and every keystroke stays with whatever app is in the foreground
+    inp.addEventListener('focus', () => holdKeys());
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSend(); });
+    inp.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      relayCtx(e.clientX, e.clientY, [{ label: tr('Paste'), fn: () => {
+        window.qazi.relayPaste().then((t) => { if (t) { inp.value = (inp.value ? inp.value + ' ' : '') + t; holdKeys(); inp.focus(); } });
+      } }]);
+    });
     attach.addEventListener('click', () => {
       if (attach.disabled) return;
       attach.disabled = true;

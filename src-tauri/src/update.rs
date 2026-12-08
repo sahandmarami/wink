@@ -95,45 +95,20 @@ pub fn check() -> String {
 /// /D so the installer always lands exactly where the app runs from. The batch is started through
 /// cmd's "start", so it is not this app's child and outlives the app it closes.
 fn launch(setup: &PathBuf) -> bool {
-    let here = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf()));
-    let install_line = match &here {
-        Some(d) => format!("\"{}\" /S /D={}", setup.display(), d.display()),
-        None => format!("\"{}\" /S", setup.display()),
-    };
-    let (new_exe, old_exe) = match &here {
-        Some(d) => (d.join("Wink.exe"), d.join("Peeky.exe")),
-        None => (PathBuf::from("Wink.exe"), PathBuf::from("Peeky.exe")),
-    };
-    // Program Files writes need elevation, so PowerShell raises the installer (one UAC prompt).
-    // Afterwards the first home that has the exe is started: Program Files (the new default),
-    // then the folder this copy ran from, then the Peeky alias.
-    let pf = std::env::var("ProgramW6432").unwrap_or_else(|_| "C:\\Program Files".into());
-    let pf_exe = std::path::PathBuf::from(&pf).join("Wink").join("Wink.exe");
-    let ps = format!(
-        "powershell -NoProfile -Command \"Start-Process -FilePath '{}' -ArgumentList '/S','/D={}' -Verb RunAs -Wait\"",
-        setup.display(),
-        here.as_ref().map(|d| d.display().to_string()).unwrap_or_default(),
-    );
-    let script = format!(
-        "@echo off\r\ntaskkill /F /IM Wink.exe >nul 2>&1\r\ntaskkill /F /IM Peeky.exe >nul 2>&1\r\nping -n 3 127.0.0.1 >nul\r\n{}\r\nif exist \"{}\" ( start \"\" \"{}\" ) else if exist \"{}\" ( start \"\" \"{}\" ) else if exist \"{}\" start \"\" \"{}\"\r\n",
-        ps,
-        pf_exe.display(),
-        pf_exe.display(),
-        new_exe.display(),
-        new_exe.display(),
-        old_exe.display(),
-        old_exe.display(),
-    );
-    let bat = dir().join("install.bat");
-    let _ = std::fs::write(&bat, script);
+    // The installer is per-user ($LOCALAPPDATA\Programs\Wink) and needs no elevation: raising
+    // it with PowerShell -Verb RunAs put a UAC prompt on every silent update, and one declined
+    // prompt cancelled the whole update. /D is not passed on purpose — NSIS cannot quote it and
+    // a username containing a space would truncate the install path. The default install dir is
+    // exactly where this copy runs from, and the installer itself closes the running app,
+    // replaces it and starts the new exe.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let started = std::process::Command::new("cmd")
-        .raw_arg(format!("/c start \"\" /min \"{}\"", bat.display()))
+    let started = std::process::Command::new(setup)
+        .arg("/S")
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .is_ok();
     if !started {
-        sys::shell_open(&setup.to_string_lossy(), Some("/S"));
+        let _ = sys::shell_open(&setup.to_string_lossy(), Some("/S"));
     }
     true
 }
