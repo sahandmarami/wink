@@ -144,7 +144,7 @@ pub fn install() -> bool {
         return false; // the file changed since it was checked
     }
     sys::log(&format!("installing update {v}"));
-    settings::put("installAttempt", format!("{v} {}", sys::now_ms()));
+    settings::put("installAttempt", format!("{v} {}", sys::now_ms()).into());
     // remember where we came from: "roll back to the previous version" points here
     settings::put("prevVersion", env!("CARGO_PKG_VERSION").into());
     launch(&setup)
