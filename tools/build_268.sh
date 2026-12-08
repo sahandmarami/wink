@@ -120,7 +120,7 @@ CFG
 echo "== 6) registry heal + build =="
 cd $REPO/src-tauri
 rm -rf $CARGO_HOME/registry
-cargo fetch --locked
+cargo fetch
 export CARGO_INCREMENTAL=0
 JOBS=1
 test "$SWAP" = "1" && JOBS=2
