@@ -19,7 +19,8 @@ else
   SWAP=1
 fi
 echo "== 1) rustup =="
-if ! test -x $TS/cargo/bin/cargo; then
+if ! test -x $TS/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc; then
+  rm -f $TS/cargo/bin/rustc $TS/cargo/bin/rustup
   cd $TS/rustup-dl
   rm -f rustup-init
   for t in 1 2 3; do curl -sSfL -o rustup-init https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init && break; sleep 4; done
