@@ -29,7 +29,7 @@ if ! test -x $TS/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc; th
   chmod +x rustup-init
   ./rustup-init -y --default-toolchain stable --profile minimal --target x86_64-pc-windows-msvc 2>&1 | tail -1
 fi
-$TS/cargo/bin/rustc --version
+$TS/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --version
 echo "== 2) llvm tools =="
 if ! (test -x $TS/bin/lld-link && test -x $TS/bin/llvm-rc); then
   mkdir -p $TS/llvm-dl && cd $TS/llvm-dl
