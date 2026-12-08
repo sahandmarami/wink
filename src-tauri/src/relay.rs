@@ -261,6 +261,18 @@ fn push(v: Value) {
     }
 }
 
+/// Removes one chat entry (matched by its timestamp) and, for files, the saved file itself.
+/// This is the حذف of the chat's right-click menu: what is gone stays gone for this session.
+pub fn del(tag: &str, at: i64) -> bool {
+    let mut g = MSGS.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(pos) = g.iter().position(|v| v["m"] == tag && v["at"] == at) else { return false };
+    let msg = g.remove(pos);
+    if let Some(p) = msg["path"].as_str() {
+        let _ = std::fs::remove_file(p);
+    }
+    true
+}
+
 // ---------------------------------------------------------------- outgoing
 pub fn send_text(tag: &str, text: &str) -> Value {
     let cid = chat_id(tag);

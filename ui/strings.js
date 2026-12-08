@@ -28,6 +28,7 @@ window.I18N = {
     '{user} — messages from the phone land here': '{user} — پیام‌های گوشی همین‌جا می‌آید',
     'Paste': 'چسباندن',
     'Copy': 'کپی',
+    'Copy name': 'کپی نام',
     'Could not reach the bot — check the internet': 'به ربات نرسید — اینترنت را چک کن',
     'The token was not accepted': 'توکن پذیرفته نشد',
     'Connected to {user} — send /start to the bot from your phone first': 'متصل شد — {user} · اول از گوشی به ربات /start بده',

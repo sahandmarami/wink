@@ -1555,6 +1555,11 @@ $('#in-ok').addEventListener('click', () => answer(inText.value));
 $('#in-cancel').addEventListener('click', () => answer(null));
 // clicking somewhere else puts the field away (without pulling the focus back) — or, for the password steps,
 // leaves it waiting on the pill
+// the chat has its own menu now: the webview's default one (Back/Refresh/Print) only ever
+// appeared where no handler sat, and it never belonged inside the panel
+document.addEventListener('contextmenu', (e) => {
+  if (e.target && e.target.closest && e.target.closest('#stack-list, .relay-bar')) e.preventDefault();
+}, true);
 window.addEventListener('blur', () => {
   if (st.keys) {
     st.keys = false; if (!st.typing) window.qazi.setTyping(false, false);
@@ -2205,6 +2210,7 @@ function renderRelayInner() {
       relayCtx(e.clientX, e.clientY, [
         { label: tr('Copy'), fn: () => { window.qazi.copy(m.text); bub.classList.add('done'); setTimeout(() => bub.classList.remove('done'), 500); } },
         { label: pinned ? tr('Unpin') : tr('Pin'), fn: () => relayTogglePin(tag, m) },
+        { label: tr('Delete'), fn: () => { window.qazi.relayDel(tag, m.at).then((gone) => { if (gone) { st.relay.loaded = false; renderStack(); } }); } },
       ]);
     });
     } else if (m.kind === 'error') {
@@ -2224,7 +2230,8 @@ function renderRelayInner() {
       // a real messenger shows the picture itself: small ones become inline previews
       if (isImg && st.relay.thumbs[m.path]) {
         bub.classList.add('img');
-        const img = document.createElement('img'); img.className = 'relay-thumb'; img.alt = m.name; img.src = st.relay.thumbs[m.path];
+        const img = document.createElement('img'); img.className = 'relay-thumb'; img.alt = m.name;
+        img.onerror = () => { delete st.relay.thumbs[m.path]; delete st.relay.thumbs['load:' + m.path]; }; img.src = st.relay.thumbs[m.path];
         bub.append(img, clock(m.at));
         row.title = tr('Open it');
         row.addEventListener('click', () => window.qazi.relayOpenFile(m.path));
@@ -2254,6 +2261,14 @@ function renderRelayInner() {
       bub.append(line, saved, clock(m.at));
       row.title = tr('Show it in its folder');
       row.addEventListener('click', () => { if (m.path) window.qazi.relayReveal(m.path); });
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        relayCtx(e.clientX, e.clientY, [
+          { label: tr('Copy name'), fn: () => window.qazi.copy(m.name || '') },
+          { label: tr('Show it in its folder'), fn: () => { if (m.path) window.qazi.relayReveal(m.path); } },
+          { label: tr('Delete'), fn: () => { window.qazi.relayDel(tag, m.at).then((gone) => { if (gone) { st.relay.loaded = false; renderStack(); } }); } },
+        ]);
+      });
     }
     row.appendChild(bub);
     card.appendChild(row);

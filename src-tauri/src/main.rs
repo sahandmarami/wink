@@ -224,17 +224,27 @@ fn relay_send_text(tag: String, text: String) -> Value {
 // async + spawn_blocking: the file dialog must never sit on the UI thread, or the window can
 // freeze while the picker is open and the pick never comes back
 #[tauri::command]
-async fn relay_send_file(tag: String, path: Option<String>) -> Value {
+async fn relay_send_file(tag: String, path: Option<String>, window: tauri::Window) -> Value {
     tauri::async_runtime::spawn_blocking(move || {
         let picked = match path {
             Some(p) => Some(p),
-            None => rfd::FileDialog::new().set_title("Send to the phone").pick_file().map(|p| p.to_string_lossy().to_string()),
+            None => {
+                // the picker needs COM on this thread, and a parent: without one it opened
+                // behind the always-on-top island and looked like "nothing happens"
+                sys::com_init();
+                rfd::FileDialog::new().set_title("Send to the phone").set_parent(&window)
+                    .pick_file().map(|p| p.to_string_lossy().to_string())
+            }
         };
         let Some(p) = picked else { return serde_json::json!({ "state": "cancelled" }) };
         relay::send_file(&tag, &p)
     })
     .await
     .unwrap_or(serde_json::json!({ "state": "failed", "why": "dialog" }))
+}
+#[tauri::command]
+fn relay_del(tag: String, at: i64) -> bool {
+    relay::del(&tag, at)
 }
 #[tauri::command]
 fn relay_reveal(path: String) {
@@ -554,7 +564,7 @@ fn main() {
             vault_list, vault_generate, vault_save, vault_edit, fg_context, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out,
             wupdate_status, wupdate_set, netlock_list, netlock_set,
             bt_list, bt_diag, bt_connect, bt_unpair, bt_send,
-            relay_status, relay_list, relay_set, relay_paste, relay_send_text, relay_send_file, relay_reveal, relay_open_dir, relay_read_file, relay_open_file
+            relay_status, relay_list, relay_set, relay_paste, relay_send_text, relay_send_file, relay_del, relay_reveal, relay_open_dir, relay_read_file, relay_open_file
         ])
         .setup(move |app| {
             let _ = sys::APP.set(app.handle().clone());
