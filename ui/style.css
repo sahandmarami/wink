@@ -472,6 +472,14 @@ body.lang-fa .row.tour .lbl .dim { line-height: 1.45; }
 .relay-row .bubble.img { padding: 4px 4px 5px; max-width: 240px; }
 .relay-thumb { display: block; width: 100%; max-width: 232px; max-height: 300px; object-fit: cover; border-radius: 12px; }
 .relay-row .bubble.img .relay-time { padding: 1px 6px 0; }
+.relay-pinbar { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 2px; }
+.relay-pinchip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; max-width: 200px; padding: 3px 9px; border-radius: 999px; background: rgba(255,196,66,.14); font-size: 11px; cursor: pointer; }
+.relay-pinchip i { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.relay-pinchip b { opacity: .6; font-weight: 400; padding: 0 2px; }
+.relay-row .bubble.pinned { box-shadow: 0 0 0 1.5px rgba(255,196,66,.55) inset; }
+.relay-pinmark { font-size: 9px; opacity: .85; }
+.relay-row.flash .bubble { animation: relayflash 1.3s ease; }
+@keyframes relayflash { 0%, 55% { background: rgba(255,196,66,.3); } 100% { } }
 .relay-setup { display: flex; gap: 7px; margin-top: 8px; }
 .relay-token { flex: 1; min-width: 0; background: rgba(255, 255, 255, .07); color: #fff; border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; padding: 7px 11px; font: inherit; font-size: 12px; outline: none; }
 .relay-token:focus { border-color: rgba(72, 140, 255, .6); }

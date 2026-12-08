@@ -58,7 +58,9 @@ pub fn start() {
                 }
                 continue;
             }
-            if let Some(v) = call(tag, "getUpdates", Some(&json!({ "offset": *off, "limit": 10, "timeout": 0 })), None) {
+            // long-poll: the server holds the answer up to 20 s, so a spawn per cycle instead of one
+// every 1.5 s — far lighter, and new messages still return instantly
+if let Some(v) = call(tag, "getUpdates", Some(&json!({ "offset": *off, "limit": 10, "timeout": 20 })), None) {
                 if let Some(list) = v["result"].as_array() {
                     for u in list {
                         *off = u["update_id"].as_i64().unwrap_or(*off) + 1;
@@ -314,7 +316,9 @@ fn upload(tag: &str, method: &str, field: &str, name: &str, mime: &str, bytes: &
     let url = format!("{}/bot{}/{}", api(tag), t, method);
     let mut c = std::process::Command::new(curl_path());
     c.creation_flags(CREATE_NO_WINDOW)
-        .arg("-sS").arg("-m").arg("150").arg("-X").arg("POST")
+        // Expect: 100-continue made some mobile networks stall the whole upload at 0 bytes;
+        // without it curl just streams the body. connect-timeout keeps a dead route from eating 150 s.
+        .arg("-sS").arg("-m").arg("150").arg("--connect-timeout").arg("15").arg("-H").arg("Expect:").arg("-X").arg("POST")
         .arg("-F").arg(format!("chat_id={}", chat_id(tag)))
         .arg("-F").arg(format!("{field}=@-;filename=\"{name}\";type={mime}"))
         .arg(&url)

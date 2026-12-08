@@ -43,6 +43,9 @@ window.I18N = {
     'Receiving “{name}” failed': 'دریافت «{name}» ناموفق بود',
     'Today': 'امروز',
     'Open it': 'بازش کن',
+    'Right-click to pin': 'راست‌کلیک: سنجاق',
+    'Pinned messages': 'سنجاق‌شده‌ها',
+    'Unpin': 'برداشتن سنجاق',
     'Could not send — check the internet': 'نفرستاد — اینترنت را چک کن',
     'Could not send': 'نفرستاد',
 

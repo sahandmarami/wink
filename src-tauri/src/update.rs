@@ -21,7 +21,7 @@ const BASE: &str = "https://github.com/sahandmarami/wink/releases/latest/downloa
 // the update signer's public key. The 2.6.2 key is a fresh pair: the 2.5.3 private half was lost with
 // another build-box reset, and an Ed25519 public key admits no derivation — so the chain restarts at
 // 2.6.2 (installed manually once) and every release after verifies against this one.
-const KEY: [u8; 32] = [244, 197, 42, 202, 13, 169, 57, 167, 7, 46, 90, 3, 8, 94, 213, 106, 0, 254, 66, 47, 22, 130, 148, 233, 252, 222, 228, 66, 147, 205, 64, 52];
+const KEY: [u8; 32] = [140, 39, 136, 113, 25, 181, 71, 195, 215, 137, 154, 50, 58, 127, 226, 217, 107, 200, 88, 200, 16, 178, 129, 26, 33, 149, 22, 167, 68, 74, 107, 201];
 
 static READY: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
 
@@ -60,6 +60,16 @@ pub fn check() -> String {
     if !newer(&version, env!("CARGO_PKG_VERSION")) {
         return "none".into();
     }
+    // the loop guard: 2.6.5 once re-installed itself every minute for 40 minutes because the
+    // installer never actually replaced this copy. If we already handed this very version to the
+    // installer and the running build is STILL the old one, stop retrying for a day.
+    let attempt = settings::get("installAttempt").as_str().unwrap_or("").to_string();
+    if let Some((av, at)) = attempt.split_once(' ') {
+        if av == version && at.parse::<u64>().map(|t| sys::now_ms().saturating_sub(t) < 24 * 3600_000).unwrap_or(false) {
+            sys::log(&format!("update {version}: the installer already ran {} min ago and this copy is still {} — stopping the retry loop", sys::now_ms().saturating_sub(at.parse::<u64>().unwrap_or(0)) / 60_000, env!("CARGO_PKG_VERSION")));
+            return "failed: the update did not take over — install it manually".into();
+        }
+    }
     let (Some(setup), Some(sig)) = (fetch("Wink-Setup.exe"), fetch("Wink-Setup.exe.sig")) else {
         return "failed: download did not finish".into();
     };
@@ -94,10 +104,21 @@ fn launch(setup: &PathBuf) -> bool {
         Some(d) => (d.join("Wink.exe"), d.join("Peeky.exe")),
         None => (PathBuf::from("Wink.exe"), PathBuf::from("Peeky.exe")),
     };
+    // Program Files writes need elevation, so PowerShell raises the installer (one UAC prompt).
+    // Afterwards the first home that has the exe is started: Program Files (the new default),
+    // then the folder this copy ran from, then the Peeky alias.
+    let pf = std::env::var("ProgramW6432").unwrap_or_else(|_| "C:\\Program Files".into());
+    let pf_exe = std::path::PathBuf::from(&pf).join("Wink").join("Wink.exe");
+    let ps = format!(
+        "powershell -NoProfile -Command \"Start-Process -FilePath '{}' -ArgumentList '/S','/D={}' -Verb RunAs -Wait\"",
+        setup.display(),
+        here.as_ref().map(|d| d.display().to_string()).unwrap_or_default(),
+    );
     let script = format!(
-        "@echo off\r\ntaskkill /F /IM Wink.exe >nul 2>&1\r\ntaskkill /F /IM Peeky.exe >nul 2>&1\r\nping -n 3 127.0.0.1 >nul\r\n{}\r\nif exist \"{}\" start \"\" \"{}\"\r\nif not exist \"{}\" if exist \"{}\" start \"\" \"{}\"\r\n",
-        install_line,
-        new_exe.display(),
+        "@echo off\r\ntaskkill /F /IM Wink.exe >nul 2>&1\r\ntaskkill /F /IM Peeky.exe >nul 2>&1\r\nping -n 3 127.0.0.1 >nul\r\n{}\r\nif exist \"{}\" ( start \"\" \"{}\" ) else if exist \"{}\" ( start \"\" \"{}\" ) else if exist \"{}\" start \"\" \"{}\"\r\n",
+        ps,
+        pf_exe.display(),
+        pf_exe.display(),
         new_exe.display(),
         new_exe.display(),
         old_exe.display(),
@@ -123,6 +144,7 @@ pub fn install() -> bool {
         return false; // the file changed since it was checked
     }
     sys::log(&format!("installing update {v}"));
+    settings::put("installAttempt", format!("{v} {}", sys::now_ms()));
     // remember where we came from: "roll back to the previous version" points here
     settings::put("prevVersion", env!("CARGO_PKG_VERSION").into());
     launch(&setup)

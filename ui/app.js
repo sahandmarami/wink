@@ -2002,6 +2002,30 @@ function fmtRelaySize(n) {
   if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
   return (n / (1024 * 1024)).toFixed(1) + ' MB';
 }
+// pinned messages, per bot: right-click a text bubble to pin or unpin; the bar above the chat
+// lists them and a click scrolls back to the message. They live in localStorage.
+function relayPins(tag) {
+  if (relayPinsCache === null) {
+    try { relayPinsCache = JSON.parse(localStorage.getItem('winkRelayPins') || '{}'); }
+    catch (e) { relayPinsCache = {}; }
+    if (!relayPinsCache || typeof relayPinsCache !== 'object') relayPinsCache = {};
+  }
+  return relayPinsCache[tag] || [];
+}
+function relaySavePins(tag, arr) {
+  if (relayPinsCache === null) relayPins(tag);
+  if (arr.length) relayPinsCache[tag] = arr; else delete relayPinsCache[tag];
+  try { localStorage.setItem('winkRelayPins', JSON.stringify(relayPinsCache)); } catch (e) { /* storage full */ }
+}
+function relayPinKey(m) { return (m.mine ? 'm' : 'r') + (m.at || 0); }
+function relayTogglePin(tag, m) {
+  const pins = relayPins(tag);
+  const k = relayPinKey(m);
+  const i = pins.findIndex((p) => p.key === k);
+  if (i >= 0) pins.splice(i, 1); else pins.unshift({ key: k, text: m.text || '', at: m.at });
+  relaySavePins(tag, pins);
+  renderStack();
+}
 function relayIcon(name) {
   const e = (name || '').split('.').pop().toLowerCase();
   if (['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'].includes(e)) return 'image';
@@ -2062,6 +2086,23 @@ function renderRelay() {
   folder.addEventListener('click', () => window.qazi.relayOpenDir(tag));
   status.append(stTxt, folder);
   card.appendChild(status);
+  const pins = relayPins(tag);
+  if (pins.length) {
+    const bar = document.createElement('div'); bar.className = 'relay-pinbar';
+    pins.forEach((p) => {
+      const chip = document.createElement('span'); chip.className = 'relay-pinchip'; chip.title = tr('Pinned messages');
+      const t = document.createElement('i'); t.textContent = p.text || '…';
+      const x = document.createElement('b'); x.textContent = '×'; x.title = tr('Unpin');
+      x.addEventListener('click', (e) => { e.stopPropagation(); relayTogglePin(tag, { text: p.text, at: Number(p.key.slice(1)) || 0, mine: p.key[0] === 'm' }); });
+      chip.append(t, x);
+      chip.addEventListener('click', () => {
+        const row = stackList.querySelector('.relay-row[data-key="' + p.key + '"]');
+        if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1400); }
+      });
+      bar.appendChild(chip);
+    });
+    card.appendChild(bar);
+  }
   if (!inf.set) {
     // the token row: paste straight from the clipboard, then connect
     const row = document.createElement('div'); row.className = 'relay-setup';
@@ -2119,9 +2160,18 @@ function renderRelay() {
     const bub = document.createElement('div'); bub.className = 'bubble'; bub.dir = 'auto';
     if (m.kind === 'text') {
       const body = document.createElement('div'); body.className = 'relay-text'; body.textContent = m.text;
-      bub.append(body, clock(m.at));
-      row.title = tr('Tap to copy');
+      row.dataset.key = relayPinKey(m);
+      const pinned = relayPins(tag).some((p) => p.key === row.dataset.key);
+      bub.append(body);
+      if (pinned) {
+        const pm = document.createElement('span'); pm.className = 'relay-pinmark'; pm.textContent = '📌';
+        bub.append(pm);
+        bub.classList.add('pinned');
+      }
+      bub.append(clock(m.at));
+      row.title = tr('Tap to copy') + ' · ' + tr('Right-click to pin');
       row.addEventListener('click', () => { window.qazi.copy(m.text); bub.classList.add('done'); setTimeout(() => bub.classList.remove('done'), 900); });
+      row.addEventListener('contextmenu', (e) => { e.preventDefault(); relayTogglePin(tag, m); });
     } else if (m.kind === 'error') {
       bub.classList.add('err');
       const body = document.createElement('div'); body.className = 'relay-text';
