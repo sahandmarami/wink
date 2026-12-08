@@ -3,6 +3,8 @@
 # this one lives IN the repo so it can always be re-cloned). Delivers a zip of the exe this time;
 # NSIS + updater signing come back in a later pass.
 set -e
+exec 9>/home/z/my-project/tmp-setup/.buildlock
+flock -n 9 || { echo ANOTHER-BUILD-RUNNING; exit 1; }
 TS=/home/z/my-project/tmp-setup
 export RUSTUP_HOME=$TS/rustup CARGO_HOME=$TS/cargo
 REPO=/home/z/my-project/wink2
@@ -31,14 +33,21 @@ $TS/cargo/bin/rustc --version
 echo "== 2) llvm tools =="
 if ! (test -x $TS/bin/lld-link && test -x $TS/bin/llvm-rc); then
   mkdir -p $TS/llvm-dl && cd $TS/llvm-dl
-  if ! (test -f LLVM.tar.xz && test "$(wc -c < LLVM.tar.xz)" -gt 500000000); then
-    rm -f LLVM.tar.xz
-    curl --retry 3 -sSfL -o LLVM.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/clang+llvm-18.1.8-x86_64-linux-gnu-ubuntu-18.04.tar.xz"
-  fi
-  test "$(wc -c < LLVM.tar.xz)" -gt 500000000
+  ok=0
+  for t in 1 2 3; do
+    rm -f LLVM.partial
+    curl --retry 2 -sSfL -o LLVM.partial "https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/clang+llvm-18.1.8-x86_64-linux-gnu-ubuntu-18.04.tar.xz" || { sleep 5; continue; }
+    M=$(od -A n -t x1 -N 6 LLVM.partial 2>/dev/null | tr -d ' \n')
+    echo "magic: $M size: $(wc -c < LLVM.partial)"
+    test "$M" = "fd377a585a00" && { ok=1; break; }
+    sleep 5
+  done
+  test "$ok" = "1" || { echo LLVM-DL-FAILED; exit 1; }
+  mv LLVM.partial LLVM.tar.xz
   for t in lld-link lld llvm-ar llvm-cvtres llvm-lib llvm-rc llvm-ml llvm-nm llvm-readobj llvm-pdbutil llvm-objcopy llvm-dlltool; do
     tar -xf LLVM.tar.xz -C "$TS/bin" --strip-components=2 "clang+llvm-18.1.8-x86_64-linux-gnu-ubuntu-18.04/bin/$t" 2>/dev/null || echo "tar: $t missing"
   done
+  test -x $TS/bin/lld-link && test -x $TS/bin/llvm-rc || { echo LLVM-EXTRACT-FAILED; exit 1; }
   rm -f LLVM.tar.xz
 fi
 export PATH=$TS/bin:$TS/cargo/bin:$PATH
