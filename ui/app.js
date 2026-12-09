@@ -2111,6 +2111,8 @@ function renderRelayInner() {
     stTxt.textContent = tr('Connected to {user} — send /start to the bot from your phone first', { user: inf.user || '' });
   } else {
     stTxt.textContent = tr('{user} — messages from the phone land here', { user: inf.user || '' });
+    const lastIn = (st.relay.all || []).filter((x) => !x.mine).pop();
+    if (lastIn) stTxt.textContent += '  ·  ' + tr('Last received') + ' ' + new Date(lastIn.at || Date.now()).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
   }
   // the downloads folder sits right beside the chat: one tap, Explorer opens it
   const folder = document.createElement('button'); folder.className = 'relay-folder';
@@ -2258,7 +2260,13 @@ function renderRelayInner() {
       const line = document.createElement('div'); line.className = 'relay-fline'; line.append(ic, nm, meta);
       const saved = document.createElement('div'); saved.className = 'relay-saved';
       saved.textContent = tr('Saved in Downloads\\Wink Relay');
-      bub.append(line, saved, clock(m.at));
+      if (isImg) {
+        // never a silent bare row: while the preview is on its way the bubble says so, and the
+        // load retries on the next render, so a transient failure repairs itself
+        const ph = document.createElement('div'); ph.className = 'relay-thumb-ph';
+        ph.textContent = tr('Opening the preview…');
+        bub.append(ph, line, saved, clock(m.at));
+      } else bub.append(line, saved, clock(m.at));
       row.title = tr('Show it in its folder');
       row.addEventListener('click', () => { if (m.path) window.qazi.relayReveal(m.path); });
       row.addEventListener('contextmenu', (e) => {

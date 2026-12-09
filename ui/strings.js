@@ -29,6 +29,8 @@ window.I18N = {
     'Paste': 'چسباندن',
     'Copy': 'کپی',
     'Copy name': 'کپی نام',
+    'Opening the preview…': 'در حال باز کردن پیش‌نمایش…',
+    'Last received': 'آخرین دریافت:',
     'Could not reach the bot — check the internet': 'به ربات نرسید — اینترنت را چک کن',
     'The token was not accepted': 'توکن پذیرفته نشد',
     'Connected to {user} — send /start to the bot from your phone first': 'متصل شد — {user} · اول از گوشی به ربات /start بده',
