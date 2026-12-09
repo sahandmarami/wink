@@ -42,7 +42,9 @@ fn fetch(name: &str) -> Option<PathBuf> {
         // log said so twice ("update check failed: could not reach GitHub"). The exact same
         // files ride jsDelivr from the dist branch, refreshed at every release, and the
         // Ed25519 signature check still guards every byte whatever host they come from.
-        let murl = format!("{MIRROR}/{name}?t={}", sys::now_ms());
+        // jsDelivr refuses .exe by extension, so the setup travels there as .bin
+        let mname = if name == "Wink-Setup.exe" { "Wink-Setup.exe.bin" } else { name };
+        let murl = format!("{MIRROR}/{mname}?t={}", sys::now_ms());
         unsafe { URLDownloadToFileW(None, &HSTRING::from(murl), &HSTRING::from(to.to_string_lossy().as_ref()), 0, None).ok()? };
     }
     to.exists().then_some(to)
@@ -160,7 +162,8 @@ pub fn downgrade() -> String {
         if !ok {
             // the release tag points at the dist commit, so the very same files also sit on
             // jsDelivr under the tag's own name — reachable where GitHub is not
-            let murl = format!("{mirror}/{name}?t={}", sys::now_ms());
+            let mname = if name == "Wink-Setup.exe" { "Wink-Setup.exe.bin" } else { name };
+            let murl = format!("{mirror}/{mname}?t={}", sys::now_ms());
             if unsafe { URLDownloadToFileW(None, &HSTRING::from(murl), &HSTRING::from(to.to_string_lossy().as_ref()), 0, None).is_err() } || !to.exists() {
                 return "failed: could not fetch the previous version".into();
             }

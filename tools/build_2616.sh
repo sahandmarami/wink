@@ -215,7 +215,8 @@ echo "== 9.5) dist branch: the jsDelivr mirror for networks that cannot reach Gi
 DISTURL="https://x-access-token:${GH_TOK}@github.com/sahandmarami/wink.git"
 git worktree add --detach "$REPO/.distwt" HEAD >/dev/null 2>&1 || true
 rm -rf "$REPO/.distwt"/* 2>/dev/null || true
-cp "$REPO/dist/Wink-Setup.exe" "$REPO/dist/Wink-Setup.exe.sig" "$REPO/dist/latest.json" "$REPO/dist/Wink-2.6.16.zip" "$REPO/.distwt/"
+cp "$REPO/dist/Wink-Setup.exe" "$REPO/.distwt/Wink-Setup.exe.bin"
+cp "$REPO/dist/Wink-Setup.exe.sig" "$REPO/dist/latest.json" "$REPO/dist/Wink-2.6.16.zip" "$REPO/.distwt/"
 git -C "$REPO/.distwt" add -A
 git -C "$REPO/.distwt" commit -q -m "dist 2.6.16" || true
 git -C "$REPO/.distwt" push -q --force "$DISTURL" HEAD:refs/heads/dist && echo "dist pushed" || echo "dist push failed"
