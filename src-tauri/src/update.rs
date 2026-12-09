@@ -16,6 +16,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 use crate::{settings, sys};
 
 const BASE: &str = "https://github.com/sahandmarami/wink/releases/latest/download";
+// jsDelivr serves the dist branch: the same signed files, on a CDN that Iranian networks reach
+const MIRROR: &str = "https://cdn.jsdelivr.net/gh/sahandmarami/wink@dist";
 /// The public half of the release-signing key (Ed25519). The private half lives in the repository's secrets
 /// and in a private gist; both were refreshed with the 2.6.2 chain restart.
 // the update signer's public key. The 2.6.2 key is a fresh pair: the 2.5.3 private half was lost with
@@ -34,7 +36,15 @@ fn fetch(name: &str) -> Option<PathBuf> {
     let to = dir().join(name);
     let _ = std::fs::remove_file(&to);
     let url = format!("{BASE}/{name}?t={}", sys::now_ms()); // the query keeps Windows from serving an old copy
-    unsafe { URLDownloadToFileW(None, &HSTRING::from(url), &HSTRING::from(to.to_string_lossy().as_ref()), 0, None).ok()? };
+    let got = unsafe { URLDownloadToFileW(None, &HSTRING::from(url), &HSTRING::from(to.to_string_lossy().as_ref()), 0, None).is_ok() } && to.exists();
+    if !got {
+        // plenty of networks — Iran's among them — cannot reach GitHub at all; the user's own
+        // log said so twice ("update check failed: could not reach GitHub"). The exact same
+        // files ride jsDelivr from the dist branch, refreshed at every release, and the
+        // Ed25519 signature check still guards every byte whatever host they come from.
+        let murl = format!("{MIRROR}/{name}?t={}", sys::now_ms());
+        unsafe { URLDownloadToFileW(None, &HSTRING::from(murl), &HSTRING::from(to.to_string_lossy().as_ref()), 0, None).ok()? };
+    }
     to.exists().then_some(to)
 }
 fn newer(a: &str, than: &str) -> bool {
@@ -142,11 +152,18 @@ pub fn downgrade() -> String {
     }
     let base = format!("https://github.com/sahandmarami/wink/releases/download/v{target}");
     let (setup, sig) = (dir().join("Wink-Setup.exe"), dir().join("Wink-Setup.exe.sig"));
+    let mirror = format!("https://cdn.jsdelivr.net/gh/sahandmarami/wink@v{target}");
     for (name, to) in [("Wink-Setup.exe", &setup), ("Wink-Setup.exe.sig", &sig)] {
         let _ = std::fs::remove_file(to);
         let url = format!("{base}/{name}?t={}", sys::now_ms()); // the query keeps Windows from serving an old copy
-        if unsafe { URLDownloadToFileW(None, &HSTRING::from(url), &HSTRING::from(to.to_string_lossy().as_ref()), 0, None).is_err() } || !to.exists() {
-            return "failed: could not fetch the previous version".into();
+        let ok = unsafe { URLDownloadToFileW(None, &HSTRING::from(url), &HSTRING::from(to.to_string_lossy().as_ref()), 0, None).is_ok() } && to.exists();
+        if !ok {
+            // the release tag points at the dist commit, so the very same files also sit on
+            // jsDelivr under the tag's own name — reachable where GitHub is not
+            let murl = format!("{mirror}/{name}?t={}", sys::now_ms());
+            if unsafe { URLDownloadToFileW(None, &HSTRING::from(murl), &HSTRING::from(to.to_string_lossy().as_ref()), 0, None).is_err() } || !to.exists() {
+                return "failed: could not fetch the previous version".into();
+            }
         }
     }
     if !signed(&setup, &sig) {

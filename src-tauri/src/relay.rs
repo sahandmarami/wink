@@ -263,6 +263,7 @@ fn download(tag: &str, file_id: &str) -> Result<(PathBuf, u64), String> {
     };
     let to = dedupe(&dir(tag), &fname);
     std::fs::write(&to, &bytes).map_err(|e| format!("save: {e}"))?;
+    sys::log(&format!("relay {tag} saved {} ({} bytes)", to.display(), bytes.len()));
     Ok((to, bytes.len() as u64))
 }
 
@@ -399,12 +400,20 @@ pub fn read_file_b64(path: &str) -> Option<String> {
     use base64::Engine;
     let ext = std::path::Path::new(path).extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
     if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp") {
+        sys::log(&format!("preview: no inline preview, ext is {ext:?}"));
         return None;
     }
     if std::fs::metadata(path).map(|m| m.len()).unwrap_or(u64::MAX) > 12 * 1024 * 1024 {
+        sys::log("preview: file is over 12 MB, no inline preview");
         return None;
     }
-    std::fs::read(path).ok().map(|b| base64::engine::general_purpose::STANDARD.encode(b))
+    match std::fs::read(path) {
+        Ok(b) => Some(base64::engine::general_purpose::STANDARD.encode(b)),
+        Err(e) => {
+            sys::log(&format!("preview: reading {} failed: {e}", path));
+            None
+        }
+    }
 }
 
 // ---------------------------------------------------------------- page-facing
