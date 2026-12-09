@@ -33,18 +33,25 @@ fn dir() -> PathBuf {
     d
 }
 fn fetch(name: &str) -> Option<PathBuf> {
+    fetch_as(name, name)
+}
+
+// GitHub first; on failure the jsDelivr mirror under `mirror_name`. The installer and its
+// signature travel under a versioned name ("Wink-Setup-2.6.18.exe.bin"): jsDelivr caches branch
+// paths for hours, so one shared filename could hand back the previous release's bytes — a
+// versioned filename can never go stale, and the Ed25519 check still guards every byte either
+// way. latest.json stays on the branch on purpose: a stale copy only delays the *notice* of an
+// update by a few hours, it can never install anything wrong.
+fn fetch_as(name: &str, mirror_name: &str) -> Option<PathBuf> {
     let to = dir().join(name);
     let _ = std::fs::remove_file(&to);
     let url = format!("{BASE}/{name}?t={}", sys::now_ms()); // the query keeps Windows from serving an old copy
     let got = unsafe { URLDownloadToFileW(None, &HSTRING::from(url), &HSTRING::from(to.to_string_lossy().as_ref()), 0, None).is_ok() } && to.exists();
     if !got {
         // plenty of networks — Iran's among them — cannot reach GitHub at all; the user's own
-        // log said so twice ("update check failed: could not reach GitHub"). The exact same
-        // files ride jsDelivr from the dist branch, refreshed at every release, and the
-        // Ed25519 signature check still guards every byte whatever host they come from.
-        // jsDelivr refuses .exe by extension, so the setup travels there as .bin
-        let mname = if name == "Wink-Setup.exe" { "Wink-Setup.exe.bin" } else { name };
-        let murl = format!("{MIRROR}/{mname}?t={}", sys::now_ms());
+        // log said so twice ("update check failed: could not reach GitHub"). The same signed
+        // files ride jsDelivr from the dist branch, refreshed at every release.
+        let murl = format!("{MIRROR}/{mirror_name}?t={}", sys::now_ms());
         unsafe { URLDownloadToFileW(None, &HSTRING::from(murl), &HSTRING::from(to.to_string_lossy().as_ref()), 0, None).ok()? };
     }
     to.exists().then_some(to)
@@ -82,7 +89,10 @@ pub fn check() -> String {
             return "failed: the update did not take over — install it manually".into();
         }
     }
-    let (Some(setup), Some(sig)) = (fetch("Wink-Setup.exe"), fetch("Wink-Setup.exe.sig")) else {
+    let (Some(setup), Some(sig)) = (
+        fetch_as("Wink-Setup.exe", &format!("Wink-Setup-{version}.exe.bin")),
+        fetch_as("Wink-Setup.exe.sig", &format!("Wink-Setup-{version}.exe.sig")),
+    ) else {
         return "failed: download did not finish".into();
     };
     if !signed(&setup, &sig) {
