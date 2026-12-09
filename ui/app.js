@@ -2228,30 +2228,6 @@ function renderRelayInner() {
       const why = document.createElement('div'); why.className = 'relay-why'; why.textContent = m.why || tr('Not delivered');
       bub.append(body, why, clock(m.at));
     } else {
-      const isImg = m.path && relayIcon(m.name) === 'image';
-      // a real messenger shows the picture itself: small ones become inline previews
-      if (isImg && st.relay.thumbs[m.path]) {
-        bub.classList.add('img');
-        const img = document.createElement('img'); img.className = 'relay-thumb'; img.alt = m.name;
-        img.onerror = () => { delete st.relay.thumbs[m.path]; delete st.relay.thumbs['load:' + m.path]; }; img.src = st.relay.thumbs[m.path];
-        bub.append(img, clock(m.at));
-        row.title = tr('Open it');
-        row.addEventListener('click', () => window.qazi.relayOpenFile(m.path));
-        row.appendChild(bub);
-        card.appendChild(row);
-        return;
-      }
-      if (isImg && !st.relay.thumbs['load:' + m.path]) {
-        st.relay.thumbs['load:' + m.path] = true;
-        window.qazi.relayReadFile(m.path).then((b64) => {
-          if (b64) {
-            st.relay.thumbs[m.path] = 'data:image/' + relayMime(m.name) + ';base64,' + b64;
-            if (st.stackOpen && st.stackKind === 'relay') renderStack();
-          } else {
-            delete st.relay.thumbs['load:' + m.path];
-          }
-        }).catch(() => { delete st.relay.thumbs['load:' + m.path]; });
-      }
       const ic = document.createElement('span'); ic.className = 'relay-ficon'; ic.innerHTML = svg(relayIcon(m.name));
       const nm = document.createElement('b'); nm.textContent = m.name || 'file';
       const meta = document.createElement('span'); meta.className = 'dim';
@@ -2260,13 +2236,7 @@ function renderRelayInner() {
       const line = document.createElement('div'); line.className = 'relay-fline'; line.append(ic, nm, meta);
       const saved = document.createElement('div'); saved.className = 'relay-saved';
       saved.textContent = tr('Saved in Downloads\\Wink Relay');
-      if (isImg) {
-        // never a silent bare row: while the preview is on its way the bubble says so, and the
-        // load retries on the next render, so a transient failure repairs itself
-        const ph = document.createElement('div'); ph.className = 'relay-thumb-ph';
-        ph.textContent = tr('Opening the preview…');
-        bub.append(ph, line, saved, clock(m.at));
-      } else bub.append(line, saved, clock(m.at));
+      bub.append(line, saved, clock(m.at));
       row.title = tr('Show it in its folder');
       row.addEventListener('click', () => { if (m.path) window.qazi.relayReveal(m.path); });
       row.addEventListener('contextmenu', (e) => {

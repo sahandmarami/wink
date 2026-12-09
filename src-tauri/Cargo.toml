@@ -1,6 +1,6 @@
 [package]
 name = "wink"
-version = "2.6.16"
+version = "2.6.17"
 edition = "2021"
 
 [build-dependencies]
