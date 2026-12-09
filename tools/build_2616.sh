@@ -218,7 +218,7 @@ rm -rf "$REPO/.distwt"/* 2>/dev/null || true
 cp "$REPO/dist/Wink-Setup.exe" "$REPO/dist/Wink-Setup.exe.sig" "$REPO/dist/latest.json" "$REPO/dist/Wink-2.6.16.zip" "$REPO/.distwt/"
 git -C "$REPO/.distwt" add -A
 git -C "$REPO/.distwt" commit -q -m "dist 2.6.16" || true
-git -C "$REPO/.distwt" push -q --force "$DISTURL" HEAD:dist && echo "dist pushed" || echo "dist push failed"
+git -C "$REPO/.distwt" push -q --force "$DISTURL" HEAD:refs/heads/dist && echo "dist pushed" || echo "dist push failed"
 git worktree remove --force "$REPO/.distwt" >/dev/null 2>&1 || true
 
 echo "== 10) github release =="
