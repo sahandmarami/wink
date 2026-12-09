@@ -50,11 +50,20 @@ pub fn start() {
             }
             let mut off = OFFSET[i].lock().unwrap_or_else(|p| p.into_inner());
             if *off < 0 {
-                // first round after launch: look only at the very last pending update so a backlog from
-                // before the restart does not flood the panel, and continue from just past it
-                if let Some(v) = call(tag, "getUpdates", Some(&json!({ "offset": -1, "limit": 1, "timeout": 0 })), None) {
-                    let last = v["result"].as_array().and_then(|a| a.last()).and_then(|u| u["update_id"].as_i64());
-                    *off = last.map(|id| id + 1).unwrap_or(0);
+                // first round after launch: pick up what was sent while the app was closed. A
+                // negative offset tells the server to THROW AWAY everything before it, so the
+                // old "offset -1, limit 1" silently destroyed photos and videos that went to a
+                // shut laptop — the sender saw nothing, ever. A plain call keeps them: up to the
+                // 20 newest arrive in order, and the pointer moves just past the last one.
+                if let Some(v) = call(tag, "getUpdates", Some(&json!({ "limit": 20, "timeout": 0 })), None) {
+                    if let Some(list) = v["result"].as_array() {
+                        for u in list {
+                            if let Some(msg) = u.get("message").filter(|m| !m.is_null()) {
+                                take(tag, msg);
+                            }
+                        }
+                        *off = list.last().and_then(|u| u["update_id"].as_i64()).map(|id| id + 1).unwrap_or(0);
+                    }
                 }
                 continue;
             }
@@ -213,6 +222,11 @@ fn download(tag: &str, file_id: &str) -> Result<(PathBuf, u64), String> {
     if v["ok"].as_bool() != Some(true) {
         let d = v["description"].as_str().unwrap_or("refused");
         return Err(format!("getFile: {}", d.chars().take(70).collect::<String>()));
+    }
+    // the messenger will not hand a bot files over 20 MB: say so plainly instead of letting
+    // curl grind on it for minutes (file_size rides along with getFile, so this costs nothing)
+    if v["result"]["file_size"].as_i64().unwrap_or(0) > 20 * 1024 * 1024 {
+        return Err("بزرگ‌تر از ۲۰ مگابایت است؛ بله فایل‌های بزرگ‌تر از این را به ربات نمی‌دهد — کوچک‌تر بفرست".into());
     }
     let fp = v["result"]["file_path"].as_str().ok_or("getFile: no path")?.to_string();
     // the docs give a relative path; if a host ever sends a ready URL, take it as-is
