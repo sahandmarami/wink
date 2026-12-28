@@ -54,11 +54,13 @@ jobs:
 
       - name: Verify + rename
         run: |
-          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          D=android/app/build/outputs/apk/release
+          ls -la $D
           BT="$ANDROID_HOME/build-tools/35.0.0"
-          "$BT/apksigner" verify --print-certs "$APK"
           mkdir -p out
-          cp "$APK" out/Wink-Phone.apk
+          cp $D/*universal*.apk out/Wink-Phone.apk
+          cp $D/*arm64-v8a*.apk out/Wink-Phone-arm64.apk
+          for f in out/*.apk; do "$BT/apksigner" verify --print-certs "$f"; done
           ls -la out
 
       - name: Error summary
@@ -69,4 +71,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Wink-Phone-apk
-          path: out/Wink-Phone.apk
+          path: out/*.apk

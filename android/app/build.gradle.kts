@@ -7,7 +7,7 @@ plugins {
 // CI passes the keystore through the environment; a local build without it stays unsigned-debug-only.
 val ksPath: String? = System.getenv("WINKPHONE_KEYSTORE")
 val ksPass: String? = System.getenv("WINKPHONE_KS_PASS")
-val hasSigning = !ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() && file(ksPath!!).exists()
+val hasSigning = !ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() && file(ksPath).exists()
 
 android {
     namespace = "app.wink.phone"
@@ -42,6 +42,16 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasSigning) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    // two APKs: arm64 (almost every phone of the last years) and a universal one for everything else
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = true
         }
     }
 
