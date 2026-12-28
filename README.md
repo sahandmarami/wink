@@ -42,6 +42,19 @@ And also:
 - **Small signs.** A dot while the microphone or camera is in use, a line when the internet or a VPN goes up or down, Bluetooth devices and the charger.
 - **Updates itself.** New releases are downloaded, checked against the project's signing key, and installed with one click.
 
+## Wink Phone (Android companion)
+
+A messenger-style Android app (`android/`, download `Wink-Phone.apk` from the latest release) that chats with
+the 📱 panel on the island: texts, photos, videos and files, both ways.
+
+- **Same Wi-Fi:** the phone talks straight to Wink (TCP 47821, UDP 47822 for discovery; the installer allows
+  them for the local subnet only). Streams at network speed, no size limit.
+- **Anywhere else:** your own Bale bot (the one the Relay panel uses) carries it. Every item is AES-256-GCM
+  encrypted, cut into ≤18 MB chunks and uploaded in parallel; an encrypted pointer in the bot's description /
+  short description tells the other side. Chunk messages are deleted after the receiver confirms.
+- **Pairing:** open the 📱 panel, scan its QR with the app. Nothing to type.
+- Received files land in `Downloads\Wink Phone` on the PC and `Downloads/Wink` on the phone.
+
 ## Install
 
 Download **[Wink-Setup.exe](https://github.com/sahandmarami/wink/releases/latest/download/Wink-Setup.exe)** and run it.
@@ -98,6 +111,11 @@ Windows today. A Linux version is being worked on; the backend talks to Windows 
 - **تایمر، تاریخچهٔ کپی با عکس، نشانگر میکروفون و دوربین، وضعیت اینترنت و VPN.**
 - **راهنمای داخل برنامه:** بار اول خودش فهرست قابلیت‌ها را نشان می‌دهد؛ بعداً از تنظیمات، «What Wink can do».
 - **آپدیت خودکار:** نسخهٔ جدید دانلود، با کلید پروژه بررسی و با یک کلیک نصب می‌شود.
+
+### وینک‌فون (اپ اندروید)
+اپ `Wink-Phone.apk` (از آخرین ریلیز) مثل یک پیام‌رسان با پنل 📱 وینک گفت‌وگو می‌کند: متن، عکس، ویدیو و فایل در دو جهت.
+روی یک وای‌فای مستقیم و بدون محدودیت حجم؛ جای دیگر از راه ربات بله‌ی خودت، رمزنگاری‌شده (AES-256-GCM) و تکه‌تکه.
+برای جفت‌کردن، کد QR پنل 📱 را با اپ اسکن کن.
 
 ### نصب
 
