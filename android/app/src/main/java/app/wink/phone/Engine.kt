@@ -58,6 +58,7 @@ object Engine {
     @Volatile var visible = false
     @Volatile var serviceOn = false
     @Volatile private var lanBase: String? = null
+    @Volatile private var lanMissAt = 0L
     private val active get() = visible || serviceOn
 
     data class Out(val id: String, val kind: String, val text: String = "", val uri: Uri? = null,
@@ -144,7 +145,9 @@ object Engine {
             if (o.kind != "hello" && store.get(o.id) == null) return // deleted while waiting
             // 1) the direct road
             val lan = Lan(app, p)
-            val base = lanBase ?: lan.find(prefs.lastIp)?.also { setLan(it) }
+            // a fresh search only when the background loop has not just failed one (no waiting on mobile data)
+            val base = lanBase ?: if (System.currentTimeMillis() - lanMissAt > 20_000) lan.find(prefs.lastIp)?.also { setLan(it) } else null
+            if (base == null) lanMissAt = System.currentTimeMillis()
             if (base != null) {
                 try {
                     val ok = if (o.kind == "file") {
@@ -296,6 +299,7 @@ object Engine {
             val lan = Lan(app, p)
             val base = lanBase ?: lan.find(prefs.lastIp)?.also { setLan(it) }
             if (base == null) {
+                lanMissAt = System.currentTimeMillis()
                 if (road.value == "lan" || road.value == "connecting") road.value = "bale"
                 delay(if (visible) 6000 else 15000)
                 continue

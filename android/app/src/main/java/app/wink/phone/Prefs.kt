@@ -18,17 +18,18 @@ data class Pairing(
     val pairId: String get() = Crypto.sha256Hex(secret.toByteArray()).substring(0, 8)
 
     companion object {
-        fun parse(text: String): Pairing? = try {
-            val o = JSONObject(text.trim())
-            if (o.optInt("w") != 1) null else {
+        fun parse(text: String): Pairing? {
+            return try {
+                val o = JSONObject(text.trim())
+                if (o.optInt("w") != 1) return null
                 val key = Crypto.unb64(o.getString("k")) ?: return null
                 if (key.size != 32) return null
                 val ips = mutableListOf<String>()
                 o.optJSONArray("i")?.let { a -> for (i in 0 until a.length()) ips += a.getString(i) }
                 Pairing(o.getString("t"), o.getLong("c"), key, o.getString("s"), ips, o.optInt("p", 47821), o.optString("n", "PC"))
+            } catch (e: Exception) {
+                null
             }
-        } catch (e: Exception) {
-            null
         }
     }
 

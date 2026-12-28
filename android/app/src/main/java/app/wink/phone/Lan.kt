@@ -1,6 +1,8 @@
 package app.wink.phone
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -15,7 +17,6 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.URLEncoder
@@ -54,9 +55,13 @@ class Lan(private val ctx: Context, private val p: Pairing) {
         return discover()?.let { (ip, port) -> "http://$ip:$port".takeIf { ping(it) } }
     }
 
+    /** Wi-Fi or Ethernet up (a carrier's 10.x address on mobile data is not "the same network"). */
     private fun onLocalNetwork(): Boolean = try {
-        NetworkInterface.getNetworkInterfaces().toList().any { ni ->
-            ni.isUp && !ni.isLoopback && ni.inetAddresses.toList().any { it is Inet4Address && it.isSiteLocalAddress }
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        @Suppress("DEPRECATION")
+        cm.allNetworks.any { n ->
+            val c = cm.getNetworkCapabilities(n)
+            c != null && (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
         }
     } catch (e: Exception) {
         true
