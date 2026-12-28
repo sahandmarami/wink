@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Wink" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/wink_bg</item>
+        <item name="android:statusBarColor">@color/wink_bar</item>
+        <item name="android:navigationBarColor">@color/wink_bg</item>
+        <item name="android:colorAccent">@color/wink_accent</item>
+    </style>
+    <color name="wink_bg">#0E1621</color>
+    <color name="wink_bar">#17212B</color>
+    <color name="wink_accent">#5FB3FF</color>
+    <color name="ic_bg">#2B5278</color>
+</resources>
