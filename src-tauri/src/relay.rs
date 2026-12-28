@@ -31,10 +31,10 @@ fn slot(tag: &str) -> usize {
 fn key(tag: &str, suffix: &str) -> String {
     format!("relay_{tag}_{suffix}")
 }
-fn token(tag: &str) -> String {
+pub(crate) fn token(tag: &str) -> String {
     settings::get(&key(tag, "token")).as_str().unwrap_or_default().trim().to_string()
 }
-fn chat_id(tag: &str) -> i64 {
+pub(crate) fn chat_id(tag: &str) -> i64 {
     settings::get(&key(tag, "chat")).as_i64().unwrap_or(0)
 }
 
@@ -84,13 +84,13 @@ if let Some(v) = call(tag, "getUpdates", Some(&json!({ "offset": *off, "limit": 
 }
 
 // ---------------------------------------------------------------- HTTP plumbing (curl.exe)
-fn curl_path() -> String {
+pub(crate) fn curl_path() -> String {
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
     format!("{root}\\System32\\curl.exe")
 }
 /// One curl call: a JSON POST (body), a plain GET (no body, no form), or a multipart form POST.
 /// Returns the parsed {"ok":..} answer, or None (logged).
-fn call(tag: &str, method: &str, body: Option<&Value>, form: Option<Vec<String>>) -> Option<Value> {
+pub(crate) fn call(tag: &str, method: &str, body: Option<&Value>, form: Option<Vec<String>>) -> Option<Value> {
     let t = token(tag);
     if t.is_empty() {
         return None;
@@ -197,7 +197,7 @@ pub fn open_dir(tag: &str) -> bool {
     let d = dir(tag);
     std::process::Command::new("explorer").arg(&d).spawn().is_ok()
 }
-fn dedupe(dir: &PathBuf, name: &str) -> PathBuf {
+pub(crate) fn dedupe(dir: &PathBuf, name: &str) -> PathBuf {
     let p = dir.join(name);
     if !p.exists() {
         return p;
@@ -373,7 +373,7 @@ fn upload(tag: &str, method: &str, field: &str, name: &str, mime: &str, bytes: &
     }
 }
 
-fn mime_of(ext: &str) -> &'static str {
+pub(crate) fn mime_of(ext: &str) -> &'static str {
     match ext {
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",

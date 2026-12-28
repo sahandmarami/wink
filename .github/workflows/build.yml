@@ -4,7 +4,11 @@ name: build
 # installer, portable exe, zip, the installer's signature and latest.json (what the in-app updater reads).
 on:
   push:
-    branches: [main]
+    branches: [main, wink-phone]
+    paths-ignore:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
 
 # artifacts only: releases are made by the local build box (a tag push here once let CI overwrite
 # a freshly published release with its own assets, breaking the installer/signature pair)
@@ -34,28 +38,17 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress; }
-          & $nsis /V2 "/DVERSION=$version" installer/island.nsi
+          # the Program Files installer (the layout the installed 2.6.18 uses); the release box signs it
+          & $nsis /V2 "/DVERSION=$version" installer/wink-pf.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
           Copy-Item src-tauri/target/release/wink.exe dist/Wink-Portable.exe
-          Copy-Item src-tauri/target/release/wink.exe dist/Peeky-Portable.exe   # the name the pre-2.4 updaters know
           New-Item -ItemType Directory -Force dist/zip | Out-Null
-          Copy-Item src-tauri/target/release/wink.exe dist/zip/Wink.exe
-          Copy-Item LICENSE, README.md dist/zip/
-          Compress-Archive -Path dist/zip/* -DestinationPath dist/Wink-Windows.zip
+          Copy-Item src-tauri/target/release/wink.exe dist/zip/wink.exe
+          Compress-Archive -Path dist/zip/* -DestinationPath "dist/Wink-$version.zip"
           Remove-Item -Recurse dist/zip
-          @{ version = $version; published = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content dist/latest.json -Encoding utf8NoBOM
+          @{ version = $version } | ConvertTo-Json -Compress | Set-Content dist/latest.json -Encoding utf8NoBOM
           "VERSION=$version" >> $env:GITHUB_ENV
           Get-ChildItem dist | Format-Table Name, Length
-
-      - name: Sign the installer
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          PEEKY_SIGN_KEY: ${{ secrets.PEEKY_SIGN_KEY }}
-        run: |
-          node installer/sign.mjs dist/Peeky-Setup.exe
-          # the same installer under the new name (one signature covers both: identical bytes)
-          Copy-Item dist/Peeky-Setup.exe dist/Wink-Setup.exe
-          Copy-Item dist/Peeky-Setup.exe.sig dist/Wink-Setup.exe.sig
 
       - uses: actions/upload-artifact@v4
         with:

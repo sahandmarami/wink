@@ -11,6 +11,7 @@ mod net;
 mod netlock;
 mod notif;
 mod ocr;
+mod phone;
 mod poll;
 mod relay;
 mod settings;
@@ -263,6 +264,66 @@ fn relay_open_file(path: String) {
 #[tauri::command]
 fn relay_open_dir(tag: String) -> bool {
     relay::open_dir(&tag)
+}
+// ---------------------------------------------------------------- Wink Phone (the Android companion)
+#[tauri::command]
+fn phone_status() -> Value {
+    phone::status()
+}
+#[tauri::command]
+fn phone_list() -> Value {
+    phone::list()
+}
+#[tauri::command(async)]
+fn phone_qr(fresh: bool) -> Value {
+    phone::qr(fresh)
+}
+#[tauri::command]
+fn phone_app_qr() -> Value {
+    phone::app_qr()
+}
+#[tauri::command(async)]
+fn phone_unpair() -> Value {
+    phone::unpair()
+}
+#[tauri::command]
+fn phone_send_text(text: String) -> Value {
+    phone::send_text(&text)
+}
+#[tauri::command]
+async fn phone_send_files(paths: Option<Vec<String>>, window: tauri::Window) -> Value {
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = match paths {
+            Some(p) => p,
+            None => {
+                sys::com_init();
+                rfd::FileDialog::new().set_title("Send to the phone").set_parent(&window)
+                    .pick_files().map(|v| v.into_iter().map(|p| p.to_string_lossy().to_string()).collect()).unwrap_or_default()
+            }
+        };
+        if picked.is_empty() {
+            return serde_json::json!({ "ok": false, "state": "cancelled" });
+        }
+        phone::send_files(picked)
+    })
+    .await
+    .unwrap_or(serde_json::json!({ "ok": false, "state": "failed" }))
+}
+#[tauri::command]
+fn phone_del(id: String) -> bool {
+    phone::del(&id)
+}
+#[tauri::command]
+fn phone_clear() -> bool {
+    phone::clear()
+}
+#[tauri::command]
+fn phone_open_dir() -> bool {
+    phone::open_dir()
+}
+#[tauri::command]
+fn phone_retry(id: String) -> bool {
+    phone::retry(&id)
 }
 #[tauri::command]
 fn bt_connect(addr: String) -> Value {
@@ -564,7 +625,8 @@ fn main() {
             vault_list, vault_generate, vault_save, vault_edit, fg_context, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out,
             wupdate_status, wupdate_set, netlock_list, netlock_set,
             bt_list, bt_diag, bt_connect, bt_unpair, bt_send,
-            relay_status, relay_list, relay_set, relay_paste, relay_send_text, relay_send_file, relay_del, relay_reveal, relay_open_dir, relay_read_file, relay_open_file
+            relay_status, relay_list, relay_set, relay_paste, relay_send_text, relay_send_file, relay_del, relay_reveal, relay_open_dir, relay_read_file, relay_open_file,
+            phone_status, phone_list, phone_qr, phone_app_qr, phone_unpair, phone_send_text, phone_send_files, phone_del, phone_clear, phone_open_dir, phone_retry
         ])
         .setup(move |app| {
             let _ = sys::APP.set(app.handle().clone());
@@ -589,6 +651,7 @@ fn main() {
             hit::start_hotkey();
             update::start();
             relay::start();
+            phone::start();
             // speedo::start();   // parked: Speedo has no control pipe yet, so there is nothing to talk to
             if let Some(d) = debug.clone() {
                 start_debug(win, d);

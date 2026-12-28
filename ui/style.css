@@ -524,3 +524,13 @@ body.lang-fa .row.tour .lbl .dim { line-height: 1.45; }
 .relay-go.round svg { width: 16px; height: 16px; }
 .relay-go.accent { background: rgba(52, 211, 153, .30); }
 .relay-bar { display: flex; gap: 7px; align-items: center; border-top: 1px solid rgba(255, 255, 255, .06); padding-top: 9px; margin-top: 4px; }
+
+/* ===== 2.7.0: Wink Phone — the Android companion chat ===== */
+.phone-qr { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 8px; background: #0e1621; border-radius: 16px; padding: 12px 14px; }
+.phone-qr-img { width: 178px; height: 178px; background: #fff; border-radius: 12px; padding: 6px; box-sizing: border-box; }
+.phone-qr-img svg { width: 100%; height: 100%; display: block; }
+.phone-qr-cap { font-size: 11px; color: #c9d4df; text-align: center; max-width: 290px; line-height: 1.5; }
+.phone-qr-acts { display: flex; gap: 6px; justify-content: center; }
+.phone-prog { height: 4px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; margin-top: 4px; min-width: 140px; }
+.phone-prog i { display: block; height: 100%; background: #5fb3ff; border-radius: 3px; transition: width .3s; }
+.relay-time.ok { color: #7ee787; opacity: .85; }

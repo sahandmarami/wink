@@ -58,6 +58,7 @@ const ICONS = {
   gear: `<circle ${S} cx="12" cy="12" r="2.8"/><path ${S} d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/>`,
   wall: `<path ${S} d="M3.5 7h17v10h-17zM3.5 12h17M9.5 7v5M14.5 12v5M6.5 12v5M17.5 7v5"/>`,
   stop: `<circle ${S} cx="12" cy="12" r="8.5"/><rect fill="currentColor" x="8.5" y="8.5" width="7" height="7" rx="1"/>`,
+  phone: `<rect ${S} x="6.5" y="3" width="11" height="18" rx="2.6"/><path ${S} d="M10.5 18h3"/>`,
   folder: `<path ${S} d="M3.5 7A2.5 2.5 0 0 1 6 4.5h3.7c.7 0 1.3.3 1.8.8l1.1 1.2H18A2.5 2.5 0 0 1 20.5 9v8A2.5 2.5 0 0 1 18 19.5H6A2.5 2.5 0 0 1 3.5 17V7z"/><path ${S} d="M3.5 9.5h17"/>`,
 };
 const svg = (name) => `<svg viewBox="0 0 24 24">${ICONS[name] || ''}</svg>`;
@@ -83,6 +84,7 @@ const st = {
   stackTab: 'notes',                               // inside the notes panel: 'notes' | 'tasks'
   bt: { devices: [], busy: false },                // the bluetooth panel's cache
   relay: { tab: 'bale', all: null, status: null, loaded: false, timer: null, stick: true, thumbs: {} }, // the phone ⇄ PC mailbox panel
+  phone: { all: null, status: null, loaded: false, timer: null, stick: true, qr: null, appQr: null, showQr: false, showApp: false, wantBottom: false, draft: '', focus: false }, // Wink Phone: the Android companion chat
   workQ: {},                                       // what is half-typed in the work panel's input, per tab
   tasks: [],                                       // the to-do list, persisted as the settings key "tasks"
   batPct: null, batCharging: false,
@@ -131,7 +133,7 @@ const UI_TITLES = {
   '[data-act="ocr"]': 'Grab text from the screen: drag a box around it (Ctrl+Alt+T)',
   '#t-clips': 'Clipboard history', '#t-notes': 'Quick note (Ctrl+Alt+N)', '#t-vault': 'Passwords',
   '#t-netlock': 'App firewall — cut an installed program off the internet', '#t-speedo': 'Speedo VPN',
-  '[data-act="timer"]': 'Timer',
+  '[data-act="timer"]': 'Timer', '#t-phone': 'Wink Phone — chat with the Android app: texts, photos, videos and files both ways',
   '#t-shelf': 'File shelf — click to see the files, drag this button to take them all',
   '#t-inbox': 'Notifications', '#t-gear': 'Settings', '#t-date': 'Click to switch calendar',
   '#b-prev': 'Previous', '#b-play': 'Play / Pause', '#b-next': 'Next',
@@ -194,7 +196,7 @@ function render() {
   // nothing closes while a file is on its way out, while typing, or right after it was opened from the tray / a shortcut
   const now = Date.now(), away = !st.hover && !st.dragOut && !st.typing && now > st.holdUntil;
   // the password list, the fresh password and the relay chat stay until the user closes them: they are used together with another window
-  if (st.stackOpen && st.stackKind !== 'vault' && st.stackKind !== 'relay' && away && now - st.leftAt > 650) setStack(false);
+  if (st.stackOpen && st.stackKind !== 'vault' && st.stackKind !== 'relay' && st.stackKind !== 'phone' && away && now - st.leftAt > 650) setStack(false);
   if (away && !st.stackOpen && now - st.leftAt > 380 && st.manual !== 'gen') st.manual = null;
   const viz = st.media.playing && musicOn() && st.visuals;
   if (viz !== st.vizOn) { st.vizOn = viz; window.qazi.setViz(viz); }
@@ -497,6 +499,7 @@ function renderStack() {
   if (st.stackKind === 'notes') { renderWork(); return; }
   if (st.stackKind === 'bt') { renderBt(); return; }
   if (st.stackKind === 'relay') { renderRelay(); return; }
+  if (st.stackKind === 'phone') { renderPhone(); return; }
   if (st.stackKind === 'vault') { renderVault(); return; }
   if (st.stackKind === 'settings') { renderSettings(); return; }
   if (st.stackKind === 'speedo') { renderSpeedo(); return; }
@@ -544,6 +547,8 @@ function setStack(open, kind) {
   $('#t-vault').classList.toggle('active', open && st.stackKind === 'vault');
   $('#t-bt').classList.toggle('active', open && st.stackKind === 'bt');
   $('#t-relay').classList.toggle('active', open && st.stackKind === 'relay');
+  $('#t-phone').classList.toggle('active', open && st.stackKind === 'phone');
+  if (open && kind === 'phone') { st.phone.status = null; st.phone.loaded = false; st.phone.wantBottom = true; }
   $('#t-gear').classList.toggle('active', open && st.stackKind === 'settings');
   $('#t-speedo').classList.toggle('active', open && st.stackKind === 'speedo');
   $('#t-netlock').classList.toggle('active', open && st.stackKind === 'netlock');
@@ -627,6 +632,7 @@ window.qazi.shelfGet().then(setShelf);
 const HOLDABLE = ['Files', 'text/uri-list', 'text/html', 'text/plain'];
 document.addEventListener('dragover', (e) => {
   e.preventDefault();
+  if (st.stackOpen && st.stackKind === 'phone' && !st.dragOut) { e.dataTransfer.dropEffect = 'copy'; return; }
   if (!st.shelfOn || st.dragOut || !HOLDABLE.some((t) => [...e.dataTransfer.types].includes(t))) { e.dataTransfer.dropEffect = 'none'; return; }
   e.dataTransfer.dropEffect = 'copy';
   st.dragAt = Date.now(); render();
@@ -634,6 +640,7 @@ document.addEventListener('dragover', (e) => {
 document.addEventListener('drop', async (e) => {
   e.preventDefault();
   st.dragAt = 0;
+  if (st.stackOpen && st.stackKind === 'phone' && !st.dragOut) { phoneDrop(e); return; }
   if (!st.shelfOn || st.dragOut) return;
   // everything must be read from the event now; it is emptied as soon as this handler yields
   const dt = e.dataTransfer, paths = [], blobs = [], urls = [], files = [...dt.files];
@@ -824,6 +831,11 @@ window.qazi.onHelper((m) => {
     } else {
       showHud('send', tr('Relay'), m.kind === 'file' ? tr('A file arrived from the phone') : tr('New message from the phone'), 3200, 'blue pop');
     }
+  }
+  else if (m.t === 'phone') {
+    if (st.stackOpen && st.stackKind === 'phone') { if (m.kind === 'hello') { st.phone.status = null; st.phone.showQr = false; } phoneReload(); }
+    else if (m.kind === 'hello') showHud('phone', tr('Wink Phone'), tr('The phone is paired'), 3200, 'blue pop');
+    else showHud('phone', tr('Wink Phone'), m.kind === 'file' ? tr('A file arrived from the phone') : tr('New message from the phone'), 3200, 'blue pop');
   }
   else if (m.t === 'update') {
     st.update = m.version; gearBadge.classList.add('on');
@@ -1458,6 +1470,7 @@ $$('[data-act]').forEach((b) => b.addEventListener('click', async () => {
   if (a === 'clips') { setStack(!(st.stackOpen && st.stackKind === 'clips'), 'clips'); return; }
   if (a === 'bt') { setStack(!(st.stackOpen && st.stackKind === 'bt'), 'bt'); return; }
   if (a === 'relay') { setStack(!(st.stackOpen && st.stackKind === 'relay'), 'relay'); return; }
+  if (a === 'phone') { setStack(!(st.stackOpen && st.stackKind === 'phone'), 'phone'); return; }
   if (a === 'speedo') { setStack(!(st.stackOpen && st.stackKind === 'speedo'), 'speedo'); return; }
   window.qazi.action(a);
 }));
@@ -2318,6 +2331,271 @@ function startRelayTimer() {
     });
   }, 2500);
 }
+// ------------------------------------------------------------ Wink Phone: the Android companion chat
+// Texts, photos, videos and files both ways. The phone reaches this PC straight over the Wi-Fi when it
+// can (no size limit) and through the user's own Bale bot, end-to-end encrypted, when it cannot.
+function phoneReload() {
+  window.qazi.phoneList().then((all) => {
+    const n = Array.isArray(all) ? all : [];
+    if (st.phone.loaded && JSON.stringify(n) === JSON.stringify(st.phone.all || [])) return;
+    const a = document.activeElement;
+    st.phone.focus = !!(a && a.classList && a.classList.contains('grow'));
+    st.phone.stick = stackList.scrollHeight - stackList.scrollTop - stackList.clientHeight < 90;
+    st.phone.all = n; st.phone.loaded = true;
+    if (st.stackOpen && st.stackKind === 'phone') renderStack();
+  });
+}
+function phoneDrop(e) {
+  const dt = e.dataTransfer, files = [...dt.files];
+  const plain = files.length ? '' : (dt.getData('text/plain') || '').trim();
+  if (!files.length && plain) { window.qazi.phoneSendText(plain.slice(0, 20000)).then(() => { st.phone.wantBottom = true; phoneReload(); }); return; }
+  if (!files.length) return;
+  window.qazi.pathsFor(files).then((found) => {
+    const paths = found.filter(Boolean);
+    if (!paths.length) { showHud('phone', tr('Wink Phone'), tr('Only files from a folder can be sent'), 2600, 'faded'); return; }
+    window.qazi.phoneSendFiles(paths).then(() => { st.phone.wantBottom = true; phoneReload(); });
+  });
+}
+function phoneQrBox(card, svgText, caption) {
+  const box = document.createElement('div'); box.className = 'phone-qr';
+  const img = document.createElement('div'); img.className = 'phone-qr-img'; img.innerHTML = svgText || '';
+  const cap = document.createElement('div'); cap.className = 'phone-qr-cap'; cap.textContent = caption;
+  box.append(img, cap);
+  card.appendChild(box);
+  return box;
+}
+function renderPhone() {
+  try { renderPhoneInner(); }
+  catch (e) {
+    stackList.textContent = '';
+    const c = document.createElement('div'); c.className = 'relay-empty';
+    c.textContent = tr('The messenger hit a snag') + ' (' + (e && e.message ? e.message : e) + ')';
+    stackList.appendChild(c);
+  }
+}
+function renderPhoneInner() {
+  $('#stack-clear').classList.add('hidden');
+  stackHead.dataset.kind = 'phone'; stackHead.textContent = ''; stackHead.classList.add('on');
+  const ttl = document.createElement('span'); ttl.textContent = tr('Wink Phone');
+  const tools = document.createElement('span'); tools.className = 'relay-tabs';
+  const close = document.createElement('button'); close.className = 'pillbtn round'; close.title = tr('Close');
+  close.innerHTML = svg('close'); close.addEventListener('click', () => setStack(false));
+  stackHead.append(ttl, tools, close);
+  startPhoneTimer();
+  const ps = st.phone.status;
+  if (!ps) {
+    window.qazi.phoneStatus().then((r) => { st.phone.status = r || { token: false }; if (st.stackOpen && st.stackKind === 'phone') renderStack(); });
+    return;
+  }
+  if (!st.phone.loaded) { phoneReload(); return; }
+  const card = document.createElement('div'); card.className = 'relay-chat';
+  const status = document.createElement('div'); status.className = 'relay-status';
+  const stTxt = document.createElement('span'); stTxt.className = 'relay-stext';
+  status.appendChild(stTxt);
+  card.appendChild(status);
+  const tab = (label, on, fn) => {
+    const b = document.createElement('button'); b.className = 'relay-tab' + (on ? ' on' : ''); b.textContent = label;
+    b.addEventListener('click', fn); tools.appendChild(b);
+  };
+  tab(tr('Pair'), st.phone.showQr, () => { st.phone.showQr = !st.phone.showQr; st.phone.showApp = false; renderStack(); });
+  tab(tr('App'), st.phone.showApp, () => { st.phone.showApp = !st.phone.showApp; st.phone.showQr = false; renderStack(); });
+
+  // 1) Bale must be set up once: the bot token, then the phone's /start (it shares the Relay's bot)
+  if (!ps.token || !ps.chat) {
+    stTxt.textContent = !ps.token ? tr('Wink Phone uses your Bale bot as its internet road — connect the bot once') : tr('Send /start to {user} in the Bale app on your phone, then tap refresh', { user: ps.user || tr('the bot') });
+    if (!ps.token) {
+      const row = document.createElement('div'); row.className = 'relay-setup';
+      const inp = document.createElement('input'); inp.className = 'relay-token'; inp.dir = 'ltr'; inp.type = 'text'; inp.placeholder = '123456789:AA…';
+      const go = document.createElement('button'); go.className = 'relay-go'; go.textContent = tr('Connect');
+      go.addEventListener('click', () => {
+        go.disabled = true; go.textContent = tr('Checking…');
+        window.qazi.relaySet('bale', inp.value.trim()).then((r) => {
+          go.disabled = false; go.textContent = tr('Connect');
+          if (r && r.ok) { st.phone.status = null; st.relay.status = null; renderStack(); }
+          else { inp.classList.add('bad'); go.textContent = r && r.state === 'network' ? tr('Could not reach the bot — check the internet') : tr('The token was not accepted'); setTimeout(() => { go.textContent = tr('Connect'); inp.classList.remove('bad'); }, 3400); }
+        });
+      });
+      inp.addEventListener('focus', () => holdKeys());
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
+      inp.addEventListener('contextmenu', (e) => { e.preventDefault(); relayCtx(e.clientX, e.clientY, [{ label: tr('Paste'), fn: () => window.qazi.relayPaste().then((t) => { if (t) { inp.value = t.trim(); holdKeys(); inp.focus(); } }) }]); });
+      row.append(inp, go);
+      card.appendChild(row);
+    } else {
+      const row = document.createElement('div'); row.className = 'relay-setup';
+      const again = document.createElement('button'); again.className = 'relay-go'; again.textContent = tr('Refresh');
+      again.addEventListener('click', () => { st.phone.status = null; renderStack(); });
+      row.appendChild(again); card.appendChild(row);
+    }
+    stackList.appendChild(card);
+    return;
+  }
+  // 2) the app QR and the pairing QR
+  if (st.phone.showApp) {
+    if (!st.phone.appQr) { window.qazi.phoneAppQr().then((r) => { st.phone.appQr = r || { ok: false }; if (st.stackOpen && st.stackKind === 'phone') renderStack(); }); }
+    else phoneQrBox(card, st.phone.appQr.svg, tr('Scan with the phone camera to download the Wink Phone app (Android)'));
+  }
+  if (st.phone.showQr || (!ps.keys && !st.phone.showApp) || (!ps.paired && !st.phone.showApp && !(st.phone.all || []).length)) {
+    if (!st.phone.qr) {
+      window.qazi.phoneQr(false).then((r) => { st.phone.qr = r || { ok: false }; st.phone.status = null; if (st.stackOpen && st.stackKind === 'phone') renderStack(); });
+      stTxt.textContent = tr('Making the pairing code…');
+      stackList.appendChild(card);
+      return;
+    }
+    if (st.phone.qr.ok) {
+      const box = phoneQrBox(card, st.phone.qr.svg, tr('Open Wink Phone on the phone and tap “Scan the code” — that is all'));
+      const row = document.createElement('div'); row.className = 'phone-qr-acts';
+      const fresh = document.createElement('button'); fresh.className = 'relay-folder'; fresh.textContent = tr('New key (unpairs the old phone)');
+      fresh.addEventListener('click', () => { window.qazi.phoneQr(true).then((r) => { st.phone.qr = r || { ok: false }; st.phone.status = null; renderStack(); }); });
+      row.appendChild(fresh); box.appendChild(row);
+    } else {
+      const e = document.createElement('div'); e.className = 'relay-empty'; e.textContent = tr('The pairing code could not be made') + ' (' + (st.phone.qr.state || '') + ')';
+      card.appendChild(e);
+    }
+  }
+  // the status line: which phone, and which road it is on
+  const road = ps.lan ? tr('on the same Wi-Fi — direct') : tr('via Bale (encrypted)');
+  stTxt.textContent = ps.paired ? (ps.device || tr('Phone')) + ' · ' + road : tr('Not paired yet — scan the code with the app');
+  const folder = document.createElement('button'); folder.className = 'relay-folder';
+  folder.title = tr('Open the downloads folder');
+  folder.innerHTML = svg('folder') + '<span>' + tr('Downloads folder') + '</span>';
+  folder.addEventListener('click', () => window.qazi.phoneOpenDir());
+  status.appendChild(folder);
+
+  const msgs = st.phone.all || [];
+  if (!msgs.length && ps.paired) {
+    const e = document.createElement('div'); e.className = 'relay-empty'; e.textContent = tr('Nothing yet — send something from the phone, or drop a file here');
+    card.appendChild(e);
+  }
+  let lastDay = '';
+  const dayChip = (at) => {
+    const d = new Date(at || Date.now()); const key = d.toDateString();
+    if (key === lastDay) return; lastDay = key;
+    const chip = document.createElement('div'); chip.className = 'relay-day';
+    chip.textContent = key === new Date().toDateString() ? tr('Today') : d.toLocaleDateString('fa-IR', { day: 'numeric', month: 'long' });
+    card.appendChild(chip);
+  };
+  const clock = (m) => {
+    const t = document.createElement('span'); t.className = 'relay-time';
+    let txt = new Date(m.at || Date.now()).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+    if (m.via) txt = (m.via === 'lan' ? 'Wi-Fi' : tr('Bale')) + ' · ' + txt;
+    if (m.mine) {
+      const mark = m.st === 'delivered' ? ' ✓✓' : m.st === 'sent' ? ' ✓' : m.st === 'failed' ? ' ⚠' : ' 🕓';
+      txt += mark;
+    }
+    t.textContent = txt;
+    if (m.mine && m.st === 'delivered') t.classList.add('ok');
+    return t;
+  };
+  const progress = (m) => {
+    if (m.st !== 'sending' && m.st !== 'receiving') return null;
+    const bar = document.createElement('div'); bar.className = 'phone-prog';
+    const fill = document.createElement('i'); fill.style.width = Math.max(3, Math.min(100, m.p || 0)) + '%';
+    bar.appendChild(fill);
+    return bar;
+  };
+  msgs.forEach((m) => {
+    dayChip(m.at);
+    if (m.kind === 'hello') {
+      const chip = document.createElement('div'); chip.className = 'relay-day';
+      chip.textContent = tr('Paired with {name}', { name: m.text || tr('Phone') });
+      card.appendChild(chip); return;
+    }
+    const row = document.createElement('div'); row.className = 'relay-row' + (m.mine ? ' mine' : '') + (m.st === 'failed' ? ' sendfail' : '');
+    const bub = document.createElement('div'); bub.className = 'bubble'; bub.dir = 'auto';
+    const menu = [];
+    if (m.kind === 'text') {
+      const body = document.createElement('div'); body.className = 'relay-text'; body.textContent = m.text || '';
+      bub.append(body);
+      row.title = tr('Tap to copy');
+      row.addEventListener('click', () => { window.qazi.copy(m.text || ''); bub.classList.add('done'); setTimeout(() => bub.classList.remove('done'), 900); });
+      menu.push({ label: tr('Copy'), fn: () => window.qazi.copy(m.text || '') });
+    } else {
+      const ic = document.createElement('span'); ic.className = 'relay-ficon'; ic.innerHTML = svg(relayIcon(m.name));
+      const nm = document.createElement('b'); nm.textContent = m.name || 'file';
+      const meta = document.createElement('span'); meta.className = 'dim';
+      const sz = fmtRelaySize(m.size);
+      meta.textContent = (sz ? ' · ' + sz : '') + ((m.st === 'sending' || m.st === 'receiving') ? ' · ' + (m.p || 0) + '%' : '');
+      const line = document.createElement('div'); line.className = 'relay-fline'; line.append(ic, nm, meta);
+      bub.append(line);
+      if (!m.mine && m.st === 'done') { const saved = document.createElement('div'); saved.className = 'relay-saved'; saved.textContent = tr('Saved in Downloads\\Wink Phone'); bub.append(saved); }
+      row.title = tr('Click: show it in its folder · double-click: open it');
+      row.addEventListener('click', () => { if (m.path && (m.mine || m.st === 'done')) window.qazi.relayReveal(m.path); });
+      row.addEventListener('dblclick', () => { if (m.path && (m.mine || m.st === 'done')) window.qazi.relayOpenFile(m.path); });
+      menu.push({ label: tr('Open it'), fn: () => { if (m.path) window.qazi.relayOpenFile(m.path); } });
+      menu.push({ label: tr('Show it in its folder'), fn: () => { if (m.path) window.qazi.relayReveal(m.path); } });
+      menu.push({ label: tr('Copy name'), fn: () => window.qazi.copy(m.name || '') });
+    }
+    const pb = progress(m); if (pb) bub.append(pb);
+    if (m.st === 'failed') {
+      const why = document.createElement('div'); why.className = 'relay-why';
+      why.textContent = m.why === 'no-bale' ? tr('Not on the same Wi-Fi and Bale is not ready') : (m.why || tr('Not delivered'));
+      bub.append(why);
+      if (m.mine) menu.unshift({ label: tr('Try again'), fn: () => window.qazi.phoneRetry(m.id).then(phoneReload) });
+    }
+    bub.append(clock(m));
+    menu.push({ label: tr('Delete'), fn: () => window.qazi.phoneDel(m.id).then(phoneReload) });
+    row.addEventListener('contextmenu', (e) => { e.preventDefault(); relayCtx(e.clientX, e.clientY, menu); });
+    row.appendChild(bub);
+    card.appendChild(row);
+  });
+  if (st.phone.stick !== false) stackList.scrollTop = stackList.scrollHeight;
+  // the answer bar: text, or files (the picker takes several at once; dropping on the panel works too)
+  const bar = document.createElement('div'); bar.className = 'relay-bar';
+  const attach = document.createElement('button'); attach.className = 'relay-go round'; attach.title = tr('Send files (or drop them here)'); attach.innerHTML = svg('pin');
+  const inp = document.createElement('input'); inp.className = 'relay-token grow'; inp.placeholder = tr('Message to the phone…'); inp.dir = 'auto';
+  inp.value = st.phone.draft || '';
+  const send = document.createElement('button'); send.className = 'relay-go round accent'; send.title = tr('Send'); send.innerHTML = svg('send');
+  const doSend = () => {
+    const t = inp.value.trim();
+    if (!t) return;
+    inp.value = ''; st.phone.draft = '';
+    window.qazi.phoneSendText(t).then(() => { st.phone.wantBottom = true; st.phone.stick = true; phoneReload(); });
+  };
+  send.addEventListener('click', doSend);
+  inp.addEventListener('focus', () => holdKeys());
+  inp.addEventListener('input', () => { st.phone.draft = inp.value; });
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSend(); });
+  inp.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    relayCtx(e.clientX, e.clientY, [{ label: tr('Paste'), fn: () => window.qazi.relayPaste().then((t) => { if (t) { inp.value = (inp.value ? inp.value + ' ' : '') + t; st.phone.draft = inp.value; holdKeys(); inp.focus(); } }) }]);
+  });
+  attach.addEventListener('click', () => {
+    if (attach.disabled) return;
+    attach.disabled = true;
+    window.qazi.phoneSendFiles(null).then(() => { attach.disabled = false; st.phone.stick = true; phoneReload(); });
+  });
+  bar.append(attach, inp, send);
+  card.appendChild(bar);
+  stackList.appendChild(card);
+  if (st.phone.wantBottom) { stackList.scrollTop = stackList.scrollHeight; st.phone.wantBottom = false; }
+  // keep the caret where it was across re-renders
+  if (st.phone.focus) { st.phone.focus = false; inp.focus(); }
+  inp.addEventListener('blur', () => { st.phone.focus = false; });
+  inp.addEventListener('focus', () => { st.phone.focus = true; });
+}
+// refreshes while the panel is open: fast while something is moving, calm otherwise
+function startPhoneTimer() {
+  if (st.phone.timer) return;
+  let tick = 0;
+  st.phone.timer = setInterval(() => {
+    if (!(st.stackOpen && st.stackKind === 'phone') || !st.phone.loaded) return;
+    tick++;
+    const moving = (st.phone.all || []).some((m) => m.st === 'sending' || m.st === 'receiving');
+    if (!moving && tick % 4) return;
+    if (tick % 8 === 0) window.qazi.phoneStatus().then((r) => { if (r) st.phone.status = r; });
+    const focused = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('grow');
+    window.qazi.phoneList().then((all) => {
+      const n = Array.isArray(all) ? all : [];
+      const before = JSON.stringify(st.phone.all || []);
+      if (JSON.stringify(n) === before) return;
+      st.phone.stick = stackList.scrollHeight - stackList.scrollTop - stackList.clientHeight < 90;
+      st.phone.all = n;
+      st.phone.focus = !!focused;
+      if (st.stackOpen && st.stackKind === 'phone') renderStack();
+    });
+  }, 700);
+}
+window.qazi.onPhone(() => { if (st.stackOpen && st.stackKind === 'phone') phoneReload(); });
 function renderVault() {
   $('#stack-clear').classList.add('hidden');
   vaultHead();
