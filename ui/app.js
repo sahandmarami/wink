@@ -1003,31 +1003,40 @@ function paintSky(g, t, dt, x0, x1, W, A) {
 }
 
 // ---- skins. Liquid camo: a dark surface with thin bright veins that drifts steadily to one side; the louder the
-// music, the more of it floods with colour. It is a small field of numbers (one per 2x2 pixels) blown up smoothly.
-const FW = SKY_W / 2, FH = SKY_H / 2;
-const fcan = document.createElement('canvas'); fcan.width = FW; fcan.height = FH;
-const fctx = fcan.getContext('2d'), fimg = fctx.createImageData(FW, FH);
+// music, the more of it floods with colour. It is a small field of numbers blown up smoothly.
+// 2.8.1: the field is computed at the screen's own resolution (it was one number per 2x2 CSS pixels, so on a
+// 125-150 % laptop screen every vein became a fat blurry dash), the veins are hairlines, and at rest no theme
+// shows big pools of colour any more: every liquid theme now rests as thin lines, like Ember and Reactor did.
+let FQ = 1, FW = SKY_W, FH = SKY_H;
+const fcan = document.createElement('canvas');
+let fctx = fcan.getContext('2d'), fimg = null;
+function sizeField() {
+  FQ = clamp(Math.round((window.devicePixelRatio || 1) * 2) / 2, 1, 2);
+  FW = Math.round(SKY_W * FQ); FH = Math.round(SKY_H * FQ);
+  fcan.width = FW; fcan.height = FH; fimg = fctx.createImageData(FW, FH);
+}
+sizeField(); window.addEventListener('resize', sizeField);
 const LIQ = {
-  reactor: { bg: [3, 5, 4], lo: [36, 140, 10], hi: [165, 255, 55], spec: [235, 255, 200], thr: 0.8, speed: 1 },
-  ember: { bg: [12, 2, 4], lo: [150, 8, 22], hi: [255, 52, 40], spec: [255, 200, 170], thr: 0.78, speed: 1 },
-  crystal: { bg: [9, 8, 46], lo: [44, 48, 205], hi: [140, 105, 255], spec: [236, 232, 255], thr: 0.45, speed: 0.8 },
+  reactor: { bg: [3, 5, 4], lo: [36, 140, 10], hi: [165, 255, 55], spec: [235, 255, 200], thr: 0.86, speed: 1 },
+  ember: { bg: [12, 2, 4], lo: [150, 8, 22], hi: [255, 52, 40], spec: [255, 200, 170], thr: 0.86, speed: 1 },
+  crystal: { bg: [9, 8, 46], lo: [44, 48, 205], hi: [140, 105, 255], spec: [236, 232, 255], thr: 0.86, speed: 0.8 },
   venom: { bg: [0, 0, 1], lo: [14, 15, 19], hi: [38, 41, 50], spec: [150, 156, 170], thr: 0.62, speed: 0.55 },
-  aurora: { bg: [2, 6, 10], lo: [8, 105, 92], hi: [45, 230, 185], spec: [215, 255, 242], thr: 0.58, speed: 0.65 },
-  sakura: { bg: [11, 3, 8], lo: [140, 35, 80], hi: [255, 118, 168], spec: [255, 225, 238], thr: 0.5, speed: 0.8 },
+  aurora: { bg: [2, 6, 10], lo: [8, 105, 92], hi: [45, 230, 185], spec: [215, 255, 242], thr: 0.86, speed: 0.65 },
+  sakura: { bg: [11, 3, 8], lo: [140, 35, 80], hi: [255, 118, 168], spec: [255, 225, 238], thr: 0.86, speed: 0.8 },
 };
 function paintLiquid(g, t, x0, x1, W, A, P) {
-  const d = fimg.data, tt = t * 0.0006 * P.speed, scroll = t * 0.021 * P.speed;
-  const c0 = Math.max(0, Math.floor(x0 / 2) - 1), c1 = Math.min(FW, Math.ceil(x1 / 2) + 1);
-  const flood = Math.min(0.32, energy * 0.6 + bass * 0.15), bg = P.bg, lo = P.lo, hi = P.hi, sp = P.spec;
+  const d = fimg.data, tt = t * 0.0006 * P.speed, scroll = t * 0.021 * P.speed, q = FQ;
+  const c0 = Math.max(0, Math.floor(x0 * q) - 1), c1 = Math.min(FW, Math.ceil(x1 * q) + 1);
+  const flood = Math.min(0.3, energy * 0.5 + bass * 0.12), bg = P.bg, lo = P.lo, hi = P.hi, sp = P.spec;
   for (let x = c0; x < c1; x++) {
-    const u = (x * 2 + scroll) / 23;
-    const thr = Math.max(0.22, P.thr - flood - levels[clamp(Math.floor((x * 2 - x0) / W * NB), 0, NB - 1)] * 0.25);
+    const cx = x / q, u = (cx + scroll) / 23;
+    const thr = Math.max(0.5, P.thr - flood - levels[clamp(Math.floor((cx - x0) / W * NB), 0, NB - 1)] * 0.22);
     for (let y = 0; y < FH; y++) {
-      const v = y * 2 / 12;
+      const v = y / q / 12;
       const n = 0.6 * Math.sin(u * 2 + 1.7 * Math.sin(v * 2.6 + u * 0.7 + tt * 0.7)) + 0.4 * Math.sin(v * 3.1 - u * 1.1 + 1.3 * Math.sin(u * 1.9 - tt * 0.5));
-      const fill = clamp((n - thr) / 0.16, 0, 1);                              // inside a pool of colour
-      const vein = 1 - Math.min(1, Math.abs(n - thr + 0.4) / 0.055);           // a hairline some way outside it
-      const k = Math.max(fill, vein * 0.85), h = fill * fill, s = clamp((n - thr - 0.3) / 0.12, 0, 1) * 0.7;
+      const fill = clamp((n - thr) / 0.12, 0, 1);                              // inside a (small) pool of colour
+      const vein = Math.max(0, 1 - Math.abs(n - thr + 0.4) / 0.028);           // a hairline some way outside it
+      const k = Math.max(fill * 0.85, vein * 0.7), h = fill * fill * 0.8, s = clamp((n - thr - 0.3) / 0.12, 0, 1) * 0.5;
       const i = (y * FW + x) * 4;
       for (let c = 0; c < 3; c++) {
         let val = bg[c] + (lo[c] - bg[c]) * k; val += (hi[c] - val) * h; val += (sp[c] - val) * s;
@@ -1941,7 +1950,7 @@ function renderBt() {
       const ic = document.createElement('div'); ic.className = 'ic'; ic.innerHTML = svg(/bud|pod|head|ear|speaker|sound|audio|jbl|sony|bose|beats|wh-|wf-|anker|jabra|soundcore|qcy|xiaomi buds|galaxy buds/i.test(d.name) ? 'headphones' : 'bt');
       const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
       const mq = document.createElement('span'); mq.className = 'mq'; mq.textContent = d.name; box.appendChild(mq);
-      const sig = document.createElement('span'); sig.className = 'dim'; sig.textContent = d.rssi ? (d.rssi > -60 ? '▂▄▆' : d.rssi > -80 ? '▂▄' : '▂') : '';
+      const sig = document.createElement('span'); sig.className = 'dim bt-sig'; sig.title = d.rssi ? d.rssi + ' dBm' : ''; sig.textContent = d.rssi ? (d.rssi > -60 ? '▂▄▆' : d.rssi > -80 ? '▂▄' : '▂') : '';
       const go = document.createElement('button'); go.className = 'go'; go.textContent = tr('Pair');
       go.addEventListener('click', (e2) => {
         e2.stopPropagation();
@@ -2485,7 +2494,7 @@ function renderVault() {
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
     const mq = document.createElement('span'); mq.className = 'mq'; const b = document.createElement('b'); b.textContent = v.site || 'Untitled'; mq.appendChild(b);
     box.appendChild(mq);
-    const who = document.createElement('span'); who.className = 'who dim'; who.textContent = v.user; who.dir = 'ltr';
+    const who = document.createElement('span'); who.className = 'who dim'; who.textContent = v.user; who.dir = 'auto';
     const cu = document.createElement('button'); cu.className = 'act user'; cu.title = tr('Copy the email / username'); cu.innerHTML = svg('user');
     const cp = document.createElement('button'); cp.className = 'act pass'; cp.title = tr('Copy the password'); cp.innerHTML = svg('key');
     const ey = document.createElement('button'); ey.className = 'act'; ey.title = tr('Show the password for a moment'); ey.innerHTML = svg('eye');
@@ -2646,29 +2655,31 @@ async function runUpdate() {
 // NOTE: labels stay raw English here; tr() runs on them at render time, so a language switch re-renders
 // the open stack in the new language at once (tr() at module load would freeze the boot-time language).
 const SETTINGS_UI = [
-  ['sec', '', 'General'],
+  // 2.8.1: only what people change shows by default (no section titles, one compact list); the rest sits under "More options"
   ['lang', 'lang', 'Language / زبان'],
-  ['toggle', 'autoStart', 'Start with Windows'],
-  ['toggle', 'autoUpdate', 'Update automatically'],
-  ['sec', '', 'Look'],
   ['swatch', 'skin', 'Pill theme', ['black', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'sakura']],
   ['panel', 'panel', 'Panel colour', ['midnight', 'graphite', 'violet', 'ocean', 'forest', 'rose']],
-  ['seg', 'face', 'Resting pill shows', [['eyes', 'Eyes'], ['clock', 'Clock']]],
   ['seg', 'calendar', 'Date', [['gregorian', 'Greg.'], ['shamsi', 'Shamsi'], ['shamsi-fa', 'شمسی'], ['both', 'Both']]],
-  ['toggle', 'musicReact', 'Theme reacts to music'],
-  ['sec', '', 'Wink Phone'],
-  ['toggle', 'phoneToast', 'Windows notification for phone messages'],
+  ['toggle', 'autoStart', 'Start with Windows'],
   ['more', '', 'More options'],
+  ['sec', '', 'Look', 'more'],
+  ['seg', 'face', 'Resting pill shows', [['eyes', 'Eyes'], ['clock', 'Clock']], 'more'],
+  ['toggle', 'musicReact', 'Theme reacts to music', 'more'],
   ['toggle', 'autoHide', 'Hide while a window is underneath', 'more'],
   ['toggle', 'hideVideo', 'Stay out of the way for videos', 'more'],
+  ['sec', '', 'Notifications', 'more'],
+  ['toggle', 'phoneToast', 'Windows notification for phone messages', 'more'],
   ['step', 'notifSeconds', 'Notification stays for', 2, 10, 's', 'more'],
-  ['toggle', 'clipHistory', 'Clipboard history', 'more'],
-  ['toggle', 'smartCopy', 'Smart copy: links, sums, dates', 'more'],
   ['toggle', 'deviceAlerts', 'Charger and Bluetooth', 'more'],
   ['toggle', 'downloadAlerts', 'Finished downloads', 'more'],
   ['toggle', 'netAlerts', 'Internet and VPN changes', 'more'],
+  ['sec', '', 'Tools', 'more'],
+  ['toggle', 'clipHistory', 'Clipboard history', 'more'],
+  ['toggle', 'smartCopy', 'Smart copy: links, sums, dates', 'more'],
   ['toggle', 'shelf', 'File shelf', 'more'],
   ['toggle', 'noteHotkey', 'Ctrl+Alt+N note · Ctrl+Alt+T text grab', 'more'],
+  ['sec', '', 'System', 'more'],
+  ['toggle', 'autoUpdate', 'Update automatically', 'more'],
   ['sys', 'blockWinUpdate', 'Block Windows updates entirely', 'more'],
   ['button', 'tour', 'What Wink can do', 'Show me', 'more'],
 ];
@@ -2691,7 +2702,7 @@ function renderSettings() {
   }
   SETTINGS_UI.forEach((spec, i) => {
     const [type, key, label] = spec;
-    const isMore = spec[spec.length - 1] === 'more' && type !== 'more';
+    const isMore = spec[spec.length - 1] === 'more' && type !== 'more';   // a 'sec' title with 'more' belongs to the hidden part too
     if (isMore && !st.settingsMore) return;
     const a = spec[3], b = spec[4], unit = spec[5];
     if (type === 'sec') { const h = document.createElement('div'); h.className = 'sec-title'; h.textContent = tr(label); stackList.appendChild(h); return; }
@@ -2774,14 +2785,14 @@ function renderSettings() {
     }
     stackList.appendChild(row);
   });
-  const dev = document.createElement('div'); dev.className = 'row set info';
-  dev.textContent = tr('Made by Sahand Marami');
-  const gh = document.createElement('button'); gh.className = 'go'; gh.textContent = tr('GitHub');
+  // one footer row: version, maker, GitHub and the update button (was two rows)
+  const info = document.createElement('div'); info.className = 'row set info foot';
+  const ver = document.createElement('span'); ver.className = 'foot-txt';
+  ver.textContent = (s.appName || 'Wink') + ' ' + (s.version || '') + ' · ' + tr('Made by Sahand Marami');
+  info.appendChild(ver);
+  const gh = document.createElement('button'); gh.className = 'go ghost'; gh.textContent = tr('GitHub');
   gh.addEventListener('click', () => window.qazi.openUrl('https://github.com/sahandmarami'));
-  dev.appendChild(gh);
-  stackList.appendChild(dev);
-  const info = document.createElement('div'); info.className = 'row set info';
-  info.textContent = (s.appName || 'Wink') + ' ' + (s.version || '');
+  info.appendChild(gh);
   const up = document.createElement('button'); up.className = 'go'; up.textContent = st.update ? tr('Install {v}', { v: st.update }) : tr('Check for updates');
   up.addEventListener('click', async () => {
     if (st.update) { runUpdate(); return; }

@@ -602,3 +602,58 @@ body.lang-fa .sec-title { text-transform: none; letter-spacing: 0; }
 .phone-video .vname { position: absolute; left: 8px; right: 8px; bottom: 6px; font-size: 10.5px; color: #e8edf2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: left; }
 .relay-row .bubble.img .relay-time { padding: 2px 7px 1px; }
 .ph-title { font-weight: 700; }
+
+/* ===== 2.8.1 polish ===== */
+/* one scrollbar for every panel: the chat page's slim rounded thumb. A standard `scrollbar-width` value
+   switches Chromium/WebView2 back to the native (white, arrowed) bar, so it is reset to auto everywhere. */
+#stack-list, #stack-list * { scrollbar-width: auto; scrollbar-color: auto; }
+#stack-list::-webkit-scrollbar, #stack-list *::-webkit-scrollbar { display: block; width: 8px; height: 8px; background: transparent; }
+#stack-list::-webkit-scrollbar-button, #stack-list *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+#stack-list::-webkit-scrollbar-track, #stack-list *::-webkit-scrollbar-track { background: transparent; margin: 8px 0; }
+#stack-list::-webkit-scrollbar-corner, #stack-list *::-webkit-scrollbar-corner { background: transparent; }
+#stack-list::-webkit-scrollbar-thumb, #stack-list *::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .22); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+#stack-list::-webkit-scrollbar-thumb:hover, #stack-list *::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .4); border: 2px solid transparent; background-clip: padding-box; }
+
+/* Persian: panels read right-to-left (labels on the right, controls on the left, ellipses and mixed
+   Persian/English text in the right order). The list itself stays LTR so its scrollbar sits on the right
+   edge, exactly where the chat's does; the chat page keeps its own Telegram-style layout. */
+body.lang-fa #stack-head, body.lang-fa #stack-list > * { direction: rtl; }
+body.lang-fa #stack-list > .phone-chat { direction: ltr; }
+body.lang-fa .phone-chat .relay-status, body.lang-fa .phone-setup, body.lang-fa .phone-qr-cap, body.lang-fa .phone-help { direction: rtl; }
+body.lang-fa .row .mqbox b { margin-right: 0; margin-left: 5px; }
+body.lang-fa .row.set { padding: 0 14px 0 8px; }
+body.lang-fa .row.clip { padding-left: 6px; padding-right: 4px; }
+body.lang-fa .row .x { margin-left: 0; margin-right: 2px; }
+body.lang-fa .swn { margin-right: 0; margin-left: 2px; }
+body.lang-fa .sec-title { text-align: right; }
+
+/* notes and empty states: wrap inside the panel instead of running out of a fixed-width pill */
+#stack .row.empty { width: auto; min-width: 170px; max-width: calc(100% - 8px); height: auto; min-height: 34px; padding: 7px 16px; white-space: normal; text-align: center; line-height: 1.5; box-sizing: border-box; }
+#stack .row.empty.wide { min-width: 250px; }
+
+/* bluetooth rows: a real "Pair" button, signal bars with their own room, names that truncate cleanly */
+.bt-row { gap: 8px; }
+.bt-row .mqbox { flex: 1 1 auto; min-width: 0; unicode-bidi: plaintext; }
+body.lang-fa .bt-row .mqbox { text-align: right; }
+.bt-row .bt-sig { flex: none; min-width: 22px; font-size: 10px; letter-spacing: -1px; text-align: center; direction: ltr; opacity: .75; }
+.bt-row .go { flex: none; height: 24px; padding: 0 12px; border-radius: 12px; background: #fff; color: #000; font-weight: 700; font-size: 11px; transition: transform .2s var(--spring); }
+.bt-row .go:hover { transform: scale(1.06); }
+.bt-row .go:disabled { opacity: .6; cursor: default; transform: none; }
+.bt-row .tag { white-space: nowrap; }
+#stack-head .bt-scan span { white-space: nowrap; }
+
+/* settings: compact rows */
+#stack .row.set { height: 30px; border-radius: 15px; }
+#stack .row.set.sp { height: 44px; border-radius: 22px; }
+#stack .row.set.more-btn { height: 26px; }
+#stack .sec-title { margin: 6px 6px -1px; }
+#stack .row.set.info.foot { height: 28px; justify-content: space-between; padding: 0 6px 0 14px; gap: 6px; font-weight: 500; color: var(--dim); background: transparent; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+body.lang-fa #stack .row.set.info.foot { padding: 0 14px 0 6px; }
+.row.set.info.foot .foot-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.row.set .go.ghost { background: rgba(255, 255, 255, .1); color: rgba(255, 255, 255, .85); font-weight: 600; }
+.row.set .go.ghost:hover { background: #fff; color: #000; }
+.row.set .seg button { padding: 0 7px; }
+body.lang-fa .relay-bar input:placeholder-shown, body.lang-fa #stack-head input:placeholder-shown { direction: rtl; }
+/* panels without a header row (settings, notifications, clipboard…) no longer start flush against the top edge */
+#stack-head:not(.on) + #stack-list { padding-top: 8px; }
+#stack:not(.chat) #stack-list { padding-bottom: 8px; }
