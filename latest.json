@@ -1,0 +1,31 @@
+{
+ "version": "2.8.0",
+ "apk": {
+  "version": "2.8.0",
+  "code": 8,
+  "sha256": "eff12c8a1d65cbf2aae1450a196213eabaffafe2411b074c8300c230b1201f1a",
+  "size": 2661312,
+  "url": "https://cdn.jsdelivr.net/gh/sahandmarami/wink@dist/Wink-Phone.apk",
+  "urls": [
+   "https://cdn.jsdelivr.net/gh/sahandmarami/wink@v2.8.0/Wink-Phone.apk",
+   "https://fastly.jsdelivr.net/gh/sahandmarami/wink@v2.8.0/Wink-Phone.apk",
+   "https://cdn.jsdelivr.net/gh/sahandmarami/wink@dist/Wink-Phone.apk",
+   "https://gcore.jsdelivr.net/gh/sahandmarami/wink@v2.8.0/Wink-Phone.apk",
+   "https://github.com/sahandmarami/wink/releases/download/v2.8.0/Wink-Phone.apk",
+   "https://raw.githubusercontent.com/sahandmarami/wink/dist/Wink-Phone.apk"
+  ],
+  "arm64": {
+   "sha256": "21c680575f102e119bec45da1ffd1be754757d258332c4d0abc44ff0c2f3a896",
+   "size": 2610968,
+   "url": "https://cdn.jsdelivr.net/gh/sahandmarami/wink@dist/Wink-Phone-arm64.apk",
+   "urls": [
+    "https://cdn.jsdelivr.net/gh/sahandmarami/wink@v2.8.0/Wink-Phone-arm64.apk",
+    "https://fastly.jsdelivr.net/gh/sahandmarami/wink@v2.8.0/Wink-Phone-arm64.apk",
+    "https://cdn.jsdelivr.net/gh/sahandmarami/wink@dist/Wink-Phone-arm64.apk",
+    "https://gcore.jsdelivr.net/gh/sahandmarami/wink@v2.8.0/Wink-Phone-arm64.apk",
+    "https://github.com/sahandmarami/wink/releases/download/v2.8.0/Wink-Phone-arm64.apk",
+    "https://raw.githubusercontent.com/sahandmarami/wink/dist/Wink-Phone-arm64.apk"
+   ]
+  }
+ }
+}
