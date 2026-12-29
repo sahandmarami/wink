@@ -78,9 +78,32 @@ class Prefs(ctx: Context) {
         get() = sp.getString("lastIp", "") ?: ""
         set(v) { sp.edit().putString("lastIp", v).apply() }
 
+    /** Instant delivery in the background: keeps a (silent, hideable) foreground service running.
+     *  Off by default since 2.8.0 — background checks run through WorkManager instead. */
     var keepAlive: Boolean
-        get() = sp.getBoolean("keepAlive", true)
-        set(v) { sp.edit().putBoolean("keepAlive", v).apply() }
+        get() = sp.getBoolean("keepAlive2", false)
+        set(v) { sp.edit().putBoolean("keepAlive2", v).apply() }
+
+    // look
+    var palette: Int
+        get() = sp.getInt("palette", 1)
+        set(v) { sp.edit().putInt("palette", v).apply() }
+    /** "system" | "dark" | "light" */
+    var mode: String
+        get() = sp.getString("mode", "system") ?: "system"
+        set(v) { sp.edit().putString("mode", v).apply() }
+    var wallpaper: Boolean
+        get() = sp.getBoolean("wallpaper", true)
+        set(v) { sp.edit().putBoolean("wallpaper", v).apply() }
+    var notify: Boolean
+        get() = sp.getBoolean("notify", true)
+        set(v) { sp.edit().putBoolean("notify", v).apply() }
+    var autoUpdate: Boolean
+        get() = sp.getBoolean("autoUpdate", true)
+        set(v) { sp.edit().putBoolean("autoUpdate", v).apply() }
+    var lastUpdateCheck: Long
+        get() = sp.getLong("lastUpdateCheck", 0)
+        set(v) { sp.edit().putLong("lastUpdateCheck", v).apply() }
 
     var seen: List<String>
         get() = (sp.getString("seen", "") ?: "").split(',').filter { it.isNotBlank() }

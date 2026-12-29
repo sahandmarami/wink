@@ -57,9 +57,13 @@ object Engine {
 
     @Volatile var visible = false
     @Volatile var serviceOn = false
+    @Volatile var working = false   // a background check (CheckWorker) is running
     @Volatile private var lanBase: String? = null
     @Volatile private var lanMissAt = 0L
-    private val active get() = visible || serviceOn
+    private val step = Mutex()
+    private var lastSeenPtr = ""
+    private var ptrRetries = 0
+    private val active get() = visible || serviceOn || working
 
     data class Out(val id: String, val kind: String, val text: String = "", val uri: Uri? = null,
                    val name: String = "", val size: Long = 0, val mime: String = "")
@@ -356,23 +360,51 @@ object Engine {
     }
 
     private suspend fun baleLoop() {
-        var lastSeen = ""
-        var retries = 0
         while (true) {
             delay(if (visible) 1500 else if (serviceOn) 4000 else 8000)
-            val p = prefs.pairing ?: continue
             if (!active) continue
-            val bale = Bale(p.token, p.chat)
+            baleStep(false)
+        }
+    }
+
+    /** One look at the PC's pointer in the bot's short description (shared by the loop and the worker). */
+    private suspend fun baleStep(force: Boolean) = step.withLock {
+        val p = prefs.pairing ?: return@withLock
+        val bale = Bale(p.token, p.chat)
+        try {
+            val d = bale.shortDescription()
+            if (lanBase == null) road.value = "bale"
+            if (d == lastSeenPtr) return@withLock
+            val ptr = readPointer(p, d)
+            val complete = if (ptr == null) true else onPointer(bale, p, ptr, force || ptrRetries >= 4)
+            if (complete || ptrRetries >= 5) { lastSeenPtr = d; ptrRetries = 0 } else ptrRetries++
+        } catch (e: Exception) {
+            if (lanBase == null) road.value = "offline"
+        }
+    }
+
+    /** The background check (WorkManager, every ~15 min): the Wi-Fi road if the PC is there, then Bale. */
+    suspend fun checkOnce() {
+        val p = prefs.pairing ?: return
+        working = true
+        try {
             try {
-                val d = bale.shortDescription()
-                if (lanBase == null) road.value = "bale"
-                if (d == lastSeen) continue
-                val ptr = readPointer(p, d)
-                val complete = if (ptr == null) true else onPointer(bale, p, ptr, retries >= 4)
-                if (complete || retries >= 5) { lastSeen = d; retries = 0 } else retries++
-            } catch (e: Exception) {
-                if (lanBase == null) road.value = "offline"
-            }
+                val lan = Lan(app, p)
+                val base = lan.find(prefs.lastIp)
+                if (base != null) {
+                    val items = lan.poll(base, prefs.lanAfter)
+                    for (it in items) {
+                        takeLan(lan, base, it)
+                        prefs.lanAfter = maxOf(prefs.lanAfter, it.optLong("seq"))
+                    }
+                }
+            } catch (_: Exception) {}
+            baleStep(true)
+            // let a download that started finish before the worker returns
+            var waited = 0
+            while (busy.value > 0 && waited < 480) { delay(1000); waited++ }
+        } finally {
+            working = false
         }
     }
 
@@ -487,7 +519,7 @@ object Engine {
 
     // ------------------------------------------------------------ the foreground service
     fun startService() {
-        if (prefs.pairing == null || serviceOn) return
+        if (serviceOn) return
         try {
             ContextCompat.startForegroundService(app, Intent(app, TransferService::class.java))
         } catch (_: Exception) {
