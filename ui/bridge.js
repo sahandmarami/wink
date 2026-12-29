@@ -13,7 +13,7 @@ listen('drop-paths', (e) => { const done = dropWait.get(e.payload.token); if (do
 window.qazi = {
   onCursor: on('cursor'), onHelper: on('helper'), onSettings: on('settings'), onClip: on('clip'), onDownload: on('download'),
   onShelf: on('shelf'), onShelfDragging: on('shelf-dragging'), onClips: on('clips'), onLevels: on('levels'),
-  onPress: on('press'), onRelease: on('release'), onOpen: on('open'), onHotkey: on('hotkey'), onNotes: on('notes'), onVault: on('vault'), onOcr: on('ocr'), onOcrRead: on('ocr-read'), onSpeedo: on('speedo'), onWupdate: on('wupdate'), onNetlock: on('netlock'), onPhone: on('phone'),
+  onPress: on('press'), onRelease: on('release'), onOpen: on('open'), onHotkey: on('hotkey'), onNotes: on('notes'), onVault: on('vault'), onOcr: on('ocr'), onOcrRead: on('ocr-read'), onSpeedo: on('speedo'), onWupdate: on('wupdate'), onNetlock: on('netlock'), onPhone: on('phone'), onBtScan: on('btscan'),
 
   setInteractive: (v) => quiet(invoke('set_interactive', { on: !!v })),
   setTyping: (v, restore) => invoke('set_typing', { on: !!v, restore: !!restore }).catch(() => ({})),
@@ -59,8 +59,8 @@ window.qazi = {
 
   getSettings: () => invoke('settings_get'),
   setSetting: (key, value) => quiet(invoke('settings_set', { key, value })),
-  btList: () => invoke('bt_list'), btDiag: () => invoke('bt_diag').catch(() => 'ok'), btConnect: (addr) => invoke('bt_connect', { addr }), btUnpair: (id) => invoke('bt_unpair', { id }), btSend: (id, addr, path) => invoke('bt_send', { id, addr, path }),
-  relayStatus: () => invoke('relay_status').catch(() => []), relayList: () => invoke('relay_list').catch(() => []), relaySet: (tag, token) => invoke('relay_set', { tag, token }), relayDel: (tag, at) => invoke('relay_del', { tag, at }).catch(() => false), relayPaste: () => invoke('relay_paste').catch(() => ''), relaySendText: (tag, text) => invoke('relay_send_text', { tag, text }), relaySendFile: (tag) => invoke('relay_send_file', { tag }).catch(() => ({ state: 'cancelled' })), relayReveal: (path) => quiet(invoke('relay_reveal', { path })), relayOpenDir: (tag) => invoke('relay_open_dir', { tag }).catch(() => false), relayReadFile: (path) => invoke('relay_read_file', { path }).catch(() => null), relayOpenFile: (path) => quiet(invoke('relay_open_file', { path })), relayOpenDir: (tag) => invoke('relay_open_dir', { tag }).catch(() => false),
+  btList: () => invoke('bt_list'), btDiag: () => invoke('bt_diag').catch(() => 'ok'), btConnect: (addr) => invoke('bt_connect', { addr }), btUnpair: (id) => invoke('bt_unpair', { id }), btSend: (id, addr, path) => invoke('bt_send', { id, addr, path }), btScan: () => invoke('bt_scan').catch(() => ({ ok: false, state: 'error' })), btPair: (id) => invoke('bt_pair', { id }).catch(() => ({ ok: false })), btDisconnect: (addr) => invoke('bt_disconnect', { addr }).catch(() => ({ state: 'error' })),
+  phonePaste: () => invoke('phone_paste').catch(() => ''), phoneSetToken: (token) => invoke('phone_set_token', { token }).catch(() => ({ ok: false, state: 'network' })), phoneReadFile: (path) => invoke('phone_read_file', { path }).catch(() => null), phoneOpenFile: (path, reveal) => quiet(invoke('phone_open_file', { path, reveal: !!reveal })),
   phoneStatus: () => invoke('phone_status').catch(() => null), phoneList: () => invoke('phone_list').catch(() => []), phoneQr: (fresh) => invoke('phone_qr', { fresh: !!fresh }).catch(() => ({ ok: false, state: 'error' })), phoneAppQr: () => invoke('phone_app_qr').catch(() => ({ ok: false })), phoneUnpair: () => invoke('phone_unpair').catch(() => ({ ok: false })),
   phoneSendText: (text) => invoke('phone_send_text', { text }).catch(() => ({ ok: false })), phoneSendFiles: (paths) => invoke('phone_send_files', { paths: paths || null }).catch(() => ({ ok: false, state: 'cancelled' })), phoneDel: (id) => invoke('phone_del', { id }).catch(() => false), phoneClear: () => invoke('phone_clear').catch(() => false), phoneOpenDir: () => invoke('phone_open_dir').catch(() => false), phoneRetry: (id) => invoke('phone_retry', { id }).catch(() => false),
   setCalendar: (value) => quiet(invoke('settings_set', { key: 'calendar', value })),
@@ -68,7 +68,8 @@ window.qazi = {
   ocrDone: (text, conf) => quiet(invoke('ocr_done', { text: String(text || ''), conf: Number(conf) || 0 })),
   speedo: (cmd, more) => invoke('speedo_cmd', { cmd, ...(more || {}) }).catch(() => ({ ok: false })),
   updateCheck: () => invoke('update_check').catch(() => 'failed'),
-  updateInstall: () => invoke('update_install').catch(() => false),
+  updateInstall: () => invoke('update_install').catch(() => 'failed: error'),
+  shotOpenDir: () => quiet(invoke('screenshot_open_dir')),
   updateDowngrade: () => invoke('update_downgrade').catch(() => 'failed'),
   openUrl: (url) => quiet(invoke('open_url', { url })),
 
@@ -92,6 +93,7 @@ window.qazi = {
   wupdateSet: (on) => invoke('wupdate_set', { on: !!on }).catch(() => null),
   netlockList: () => invoke('netlock_list').catch(() => ({ items: [] })),
   netlockSet: (path, on) => invoke('netlock_set', { path, on: !!on }).catch(() => ({ ok: false })),
+  netlockPick: () => invoke('netlock_pick').catch(() => ({ ok: false })),
 };
 window.addEventListener('error', (e) => quiet(invoke('debug_out', { text: '[page error] ' + e.message + ' @' + e.lineno })));
 })();

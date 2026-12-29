@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 
 mod audio;
+mod bale;
 mod bt;
 mod clip;
 mod elevate;
@@ -13,12 +14,13 @@ mod notif;
 mod ocr;
 mod phone;
 mod poll;
-mod relay;
 mod settings;
+mod shot;
 mod shelf;
 mod speedo;
 mod store;
 mod sys;
+mod toast;
 mod update;
 mod wupdate;
 
@@ -193,7 +195,7 @@ fn settings_get() -> Value {
 fn settings_set(key: String, value: Value) {
     settings::apply(&key, &value)
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn bt_list() -> Value {
     serde_json::to_value(bt::list()).unwrap_or(Value::Array(vec![]))
 }
@@ -202,71 +204,23 @@ fn bt_diag() -> String {
     bt::diag()
 }
 #[tauri::command]
-fn relay_paste() -> String {
+fn phone_paste() -> String {
     clip::current_text()
 }
-// relay: the Bale / Telegram bot mailbox between the phone and this PC
-#[tauri::command]
-fn relay_status() -> Value {
-    relay::status()
-}
-#[tauri::command]
-fn relay_list() -> Value {
-    relay::list()
-}
-#[tauri::command]
-fn relay_set(tag: String, token: String) -> Value {
-    relay::set_token(&tag, &token)
-}
-#[tauri::command]
-fn relay_send_text(tag: String, text: String) -> Value {
-    relay::send_text(&tag, &text)
-}
-// async + spawn_blocking: the file dialog must never sit on the UI thread, or the window can
-// freeze while the picker is open and the pick never comes back
-#[tauri::command]
-async fn relay_send_file(tag: String, path: Option<String>, window: tauri::Window) -> Value {
-    tauri::async_runtime::spawn_blocking(move || {
-        let picked = match path {
-            Some(p) => Some(p),
-            None => {
-                // the picker needs COM on this thread, and a parent: without one it opened
-                // behind the always-on-top island and looked like "nothing happens"
-                sys::com_init();
-                rfd::FileDialog::new().set_title("Send to the phone").set_parent(&window)
-                    .pick_file().map(|p| p.to_string_lossy().to_string())
-            }
-        };
-        let Some(p) = picked else { return serde_json::json!({ "state": "cancelled" }) };
-        relay::send_file(&tag, &p)
-    })
-    .await
-    .unwrap_or(serde_json::json!({ "state": "failed", "why": "dialog" }))
-}
-#[tauri::command]
-fn relay_del(tag: String, at: i64) -> bool {
-    relay::del(&tag, at)
-}
-#[tauri::command]
-fn relay_reveal(path: String) {
-    sys::reveal_in_folder(&path)
-}
-// inline chat previews: only images, only small ones (the gate lives in relay::read_file_b64)
-#[tauri::command]
-fn relay_read_file(path: String) -> Option<String> {
-    relay::read_file_b64(&path)
-}
-// a tap on a picture in the chat opens it in the default viewer
-#[tauri::command]
-fn relay_open_file(path: String) {
-    sys::shell_open(&path, None)
-}
-#[tauri::command]
-fn relay_open_dir(tag: String) -> bool {
-    relay::open_dir(&tag)
-}
 // ---------------------------------------------------------------- Wink Phone (the Android companion)
+#[tauri::command(async)]
+fn phone_set_token(token: String) -> Value {
+    bale::set_token(&token)
+}
+#[tauri::command(async)]
+fn phone_read_file(path: String) -> Option<String> {
+    phone::read_file(&path)
+}
 #[tauri::command]
+fn phone_open_file(path: String, reveal: bool) {
+    phone::open_file(&path, reveal)
+}
+#[tauri::command(async)]
 fn phone_status() -> Value {
     phone::status()
 }
@@ -325,11 +279,23 @@ fn phone_open_dir() -> bool {
 fn phone_retry(id: String) -> bool {
     phone::retry(&id)
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn bt_connect(addr: String) -> Value {
-    serde_json::json!({ "state": bt::connect(&addr) })
+    serde_json::json!({ "state": bt::connect2(&addr) })
 }
-#[tauri::command]
+#[tauri::command(async)]
+fn bt_disconnect(addr: String) -> Value {
+    serde_json::json!({ "state": bt::disconnect(&addr) })
+}
+#[tauri::command(async)]
+fn bt_scan() -> Value {
+    bt::scan()
+}
+#[tauri::command(async)]
+fn bt_pair(id: String) -> Value {
+    bt::pair(&id)
+}
+#[tauri::command(async)]
 fn bt_unpair(id: String) -> Value {
     serde_json::json!({ "state": bt::unpair(&id) })
 }
@@ -351,7 +317,7 @@ fn bt_send(id: String, addr: String, path: Option<String>) -> Value {
 #[tauri::command]
 fn action(name: String) {
     match name.as_str() {
-        "screenshot" => sys::shell_open("ms-screenclip:", None),
+        "screenshot" => shot::start(),
         "dnd" => sys::shell_open("ms-settings:notifications", None),
         "ocr" => ocr::start(),
         _ => {}
@@ -372,9 +338,9 @@ fn open_url(url: String) {
 fn update_check() -> String {
     update::check()
 }
-#[tauri::command]
-fn update_install() -> bool {
-    update::install()
+#[tauri::command(async)]
+fn update_install() -> String {
+    update::install_now()
 }
 #[tauri::command(async)]
 fn update_downgrade() -> String {
@@ -403,6 +369,24 @@ fn wupdate_set(on: bool) -> Value {
 #[tauri::command(async)]
 fn netlock_list() -> Value {
     netlock::list()
+}
+#[tauri::command]
+async fn netlock_pick(window: tauri::Window) -> Value {
+    tauri::async_runtime::spawn_blocking(move || {
+        sys::com_init();
+        let picked = rfd::FileDialog::new().add_filter("Program", &["exe"]).set_title("Choose a program").set_parent(&window)
+            .pick_file().map(|p| p.to_string_lossy().to_string());
+        match picked {
+            Some(p) => netlock::set(&p, true),
+            None => serde_json::json!({ "ok": false, "state": "cancelled" }),
+        }
+    })
+    .await
+    .unwrap_or(serde_json::json!({ "ok": false }))
+}
+#[tauri::command]
+fn screenshot_open_dir() {
+    shot::open_dir()
 }
 #[tauri::command(async)]
 fn netlock_set(path: String, on: bool) -> Value {
@@ -625,7 +609,7 @@ fn main() {
             vault_list, vault_generate, vault_save, vault_edit, fg_context, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out,
             wupdate_status, wupdate_set, netlock_list, netlock_set,
             bt_list, bt_diag, bt_connect, bt_unpair, bt_send,
-            relay_status, relay_list, relay_set, relay_paste, relay_send_text, relay_send_file, relay_del, relay_reveal, relay_open_dir, relay_read_file, relay_open_file,
+            phone_paste, phone_set_token, phone_read_file, phone_open_file, bt_scan, bt_pair, bt_disconnect, netlock_pick, screenshot_open_dir,
             phone_status, phone_list, phone_qr, phone_app_qr, phone_unpair, phone_send_text, phone_send_files, phone_del, phone_clear, phone_open_dir, phone_retry
         ])
         .setup(move |app| {
@@ -650,7 +634,7 @@ fn main() {
             notif::scan_shortcuts();
             hit::start_hotkey();
             update::start();
-            relay::start();
+            bale::start();
             phone::start();
             // speedo::start();   // parked: Speedo has no control pipe yet, so there is nothing to talk to
             if let Some(d) = debug.clone() {

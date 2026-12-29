@@ -181,6 +181,9 @@ impl Notifs {
         let display = info.as_ref().and_then(|a| display_info_of(a).ok());
         let app = display.as_ref().map(display_name_of).unwrap_or_default();
         let aumid = info.as_ref().map(aumid_of).unwrap_or_default();
+        if aumid == crate::toast::AUMID {
+            return; // our own toast (a phone message): the pill already showed its own line for it
+        }
         if first {
             sys::log(&format!("announce: names done (app={app:?}, aumid={aumid:?})"));
         }

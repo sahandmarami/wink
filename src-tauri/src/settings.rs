@@ -11,7 +11,8 @@ use crate::sys;
 
 static SETTINGS: Mutex<Option<Map<String, Value>>> = Mutex::new(None);
 const THEMES: [&str; 12] = ["black", "nebula", "crystal", "ember", "reactor", "venom", "aurora", "sakura", "cloud", "water", "lava", "ice"];
-const BOOLS: [&str; 15] = ["autoUpdate", "musicReact", "netAlerts", "sensorDot", "smartCopy", "autoHide", "hideVideo", "copyPreview", "clipHistory", "deviceAlerts", "downloadAlerts", "shelf", "visuals", "noteHotkey", "vaultSymbols"];
+const BOOLS: [&str; 16] = ["phoneToast", "autoUpdate", "musicReact", "netAlerts", "sensorDot", "smartCopy", "autoHide", "hideVideo", "copyPreview", "clipHistory", "deviceAlerts", "downloadAlerts", "shelf", "visuals", "noteHotkey", "vaultSymbols"];
+pub const PANELS: [&str; 6] = ["midnight", "graphite", "violet", "ocean", "forest", "rose"];
 const CALENDARS: [&str; 4] = ["gregorian", "shamsi", "shamsi-fa", "both"];
 
 fn defaults() -> Map<String, Value> {
@@ -24,6 +25,8 @@ fn defaults() -> Map<String, Value> {
         "vaultLength": 18, "vaultSymbols": true, "lastUser": "",
         "skin": "black",            // the resting pill: plain black or one of the animated skins
         "musicTheme": "sky",        // what plays behind the track: "sky" (colours of the cover) or a skin
+        "panel": "midnight",       // the colour of the panels under the pill
+        "phoneToast": true,         // a Windows notification when the phone sends something
         "netAlerts": true, "sensorDot": true, "smartCopy": true, "musicReact": true, "autoUpdate": true,
     })
     .as_object()
@@ -63,6 +66,8 @@ pub fn put(key: &str, value: Value) {
 }
 pub fn payload() -> Value {
     let mut map = with(|m| m.clone());
+    // keys and tokens never travel to the page
+    map.retain(|k, _| !(k.starts_with("relay_") || k == "phone_key" || k == "phone_secret" || k == "phone_seen" || k.starts_with("phone_out") || k.starts_with("phone_in")));
     map.insert("autoStartOn".into(), autostart_on().into());
     map.insert("version".into(), env!("CARGO_PKG_VERSION").into());
     map.insert("appName".into(), sys::APP_NAME.into());
@@ -82,6 +87,11 @@ pub fn apply(key: &str, value: &Value) {
         }
         "calendar" => {
             if let Some(v) = value.as_str().filter(|v| CALENDARS.contains(v)) {
+                put(key, v.into());
+            }
+        }
+        "panel" => {
+            if let Some(v) = value.as_str().filter(|v| PANELS.contains(v)) {
                 put(key, v.into());
             }
         }

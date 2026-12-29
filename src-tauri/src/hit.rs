@@ -16,7 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use crate::sys;
 
 pub const WIN_W: f64 = 700.0;
-pub const WIN_H: f64 = 430.0;
+pub const WIN_H: f64 = 640.0; // tall enough for the chat panel (the window is click-through outside the pill)
 
 pub static INTERACTIVE: AtomicBool = AtomicBool::new(false);
 pub static TYPING: AtomicBool = AtomicBool::new(false); // a text field is open: the window may take the keyboard

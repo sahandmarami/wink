@@ -144,16 +144,87 @@ fn installed_apps() -> Vec<(String, String)> {
     out
 }
 
+// ---------------------------------------------------------------- what Windows Firewall really holds
+/// Reads the real "Wink Guard *" rules (no admin needed) and which firewall profiles are switched off.
+/// Returns None when PowerShell could not answer — then the mirror file is all there is.
+struct Real {
+    rules: std::collections::HashMap<String, (bool, bool)>, // rule name → (outbound block, inbound block)
+    off: Vec<String>,                                         // firewall profiles that are off
+}
+fn read_real() -> Option<Real> {
+    use std::os::windows::process::CommandExt;
+    let script = r#"$ErrorActionPreference='SilentlyContinue'
+Get-NetFirewallRule -DisplayName 'Wink Guard *' | Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Block' } | ForEach-Object { 'R|' + $_.DisplayName + '|' + $_.Direction }
+Get-NetFirewallProfile | Where-Object { $_.Enabled -eq 'False' } | ForEach-Object { 'P|' + $_.Name }
+'END'"#;
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+    let out = std::process::Command::new("powershell.exe")
+        .creation_flags(0x0800_0000)
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &sys::b64(&bytes)])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    if !text.contains("END") {
+        return None;
+    }
+    let mut real = Real { rules: Default::default(), off: Vec::new() };
+    for line in text.lines() {
+        let parts: Vec<&str> = line.trim().split('|').collect();
+        match parts.as_slice() {
+            ["R", name, dir] => {
+                let e = real.rules.entry(name.to_string()).or_insert((false, false));
+                if dir.eq_ignore_ascii_case("Outbound") { e.0 = true } else { e.1 = true }
+            }
+            ["P", name] => real.off.push(name.to_string()),
+            _ => {}
+        }
+    }
+    Some(real)
+}
+
 // ---------------------------------------------------------------- the page's list
 pub fn list() -> Value {
-    let blocked = load_blocked();
-    let blocked_set: std::collections::HashSet<String> = blocked.iter().map(|p| p.to_lowercase()).collect();
-    let mut items = Vec::new();
-    for (i, (name, path)) in installed_apps().into_iter().enumerate() {
-        let icon = if i < MAX_ICONS { sys::file_icon_b64(&path) } else { None };
-        items.push(json!({ "name": name, "path": path, "blocked": blocked_set.contains(&path.to_lowercase()), "icon": icon }));
+    let mirror = load_blocked();
+    let real = read_real();
+    // a program counts as blocked when its outbound rule really exists in Windows Firewall
+    let is_blocked = |path: &str| -> bool {
+        match &real {
+            Some(r) => r.rules.get(&rule_name(path)).map(|(o, _)| *o).unwrap_or(false),
+            None => mirror.iter().any(|p| p.eq_ignore_ascii_case(path)),
+        }
+    };
+    let mut apps = installed_apps();
+    // programs picked by hand ("choose a program…") are not in the Uninstall list: keep them in view
+    for p in &mirror {
+        if !apps.iter().any(|(_, x)| x.eq_ignore_ascii_case(p)) && Path::new(p).exists() {
+            let name = Path::new(p).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Program".into());
+            apps.insert(0, (name, p.clone()));
+        }
     }
-    json!({ "items": items })
+    let mut items = Vec::new();
+    let mut now_blocked = Vec::new();
+    for (i, (name, path)) in apps.into_iter().enumerate() {
+        let icon = if i < MAX_ICONS { sys::file_icon_b64(&path) } else { None };
+        let b = is_blocked(&path);
+        let half = real.as_ref().and_then(|r| r.rules.get(&rule_name(&path))).map(|(o, i)| *o != *i).unwrap_or(false);
+        if b {
+            now_blocked.push(path.clone());
+        }
+        items.push(json!({ "name": name, "path": path, "blocked": b, "half": half, "icon": icon }));
+    }
+    // the mirror follows the truth (a rule removed in Windows' own firewall settings shows as open again),
+    // but keeps hand-picked programs whose rules are in place
+    if real.is_some() {
+        let mut keep = now_blocked;
+        for p in &mirror {
+            if !keep.iter().any(|x| x.eq_ignore_ascii_case(p)) && is_blocked(p) {
+                keep.push(p.clone());
+            }
+        }
+        save_blocked(&keep);
+    }
+    let off = real.as_ref().map(|r| r.off.clone()).unwrap_or_default();
+    json!({ "items": items, "firewallOff": off, "checked": real.is_some() })
 }
 
 /// Blocks or unblocks one program. The mirror list is updated at once (the switch must not sit in limbo),
@@ -174,7 +245,7 @@ pub fn set(path: &str, on: bool) -> Value {
         blocked.retain(|p| p.to_lowercase() != low);
     }
     save_blocked(&blocked);
-    sys::emit("netlock", list());
+    sys::helper(json!({ "t": "netlockpending", "path": path, "on": on }));
 
     let rule = rule_name(path);
     let old_rule = format!("{OLD_PREFIX} {}", &rule[RULE_PREFIX.len() + 1..]); // the 2.3 name for the same program
@@ -205,7 +276,7 @@ Set-Content -Path 'RESULT-FILE' -Value 'ok' -Encoding Ascii
     };
     let word = if on { "on" } else { "off" };
     let path_owned = path.to_string(); // the watcher thread outlives this call, so it takes its own copy
-    elevate::run(&script, "netlock", move |status| {
+    elevate::run(&script, &format!("netlock-{}", &rule[RULE_PREFIX.len() + 1..]), move |status| {
         // the switch must say the truth AND say what happened: the page gets an explicit result,
         // success or failure, so a silently bouncing switch is never the only sign
         sys::helper(json!({ "t": "netlockresult", "ok": status == "ok", "on": on }));
@@ -218,8 +289,8 @@ Set-Content -Path 'RESULT-FILE' -Value 'ok' -Encoding Ascii
                 l.push(path_owned.clone());
             }
             save_blocked(&l);
-            sys::emit("netlock", list());
         }
+        std::thread::spawn(|| sys::emit("netlock", list())); // re-read what Windows really holds now
         sys::log(&format!("app firewall {word} for {path_owned}: {status}"));
     });
     json!({ "ok": true })

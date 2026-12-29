@@ -216,6 +216,18 @@ fn read_image() -> Option<Body> {
     }
 }
 
+/// The picture on the clipboard right now, as PNG bytes (the screenshot saver reads the snip here).
+pub fn current_png() -> Option<Vec<u8>> {
+    let _c = Clipboard::open()?;
+    if !(has(CF_DIB) || has(png_format())) {
+        return None;
+    }
+    match read_image()? {
+        Body::Image { png, .. } => Some(png),
+        _ => None,
+    }
+}
+
 /// Called when the clipboard sequence number moved. Everything lands in the history — also what other
 /// programs marked as private (password managers and the like); only the app's own copies in the last
 /// moment are skipped, they are added where they are written (see write_private).

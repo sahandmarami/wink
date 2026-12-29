@@ -250,3 +250,228 @@ pub fn send(dev_id_str: &str, raw: &str, path: &str) -> Result<String, String> {
 fn nice_bytes(n: usize) -> String {
     if n >= 1_048_576 { format!("{:.1} MB", n as f64 / 1_048_576.0) } else if n >= 1024 { format!("{:.0} KB", n as f64 / 1024.0) } else { format!("{} B", n) }
 }
+
+// ---------------------------------------------------------------- 2.8.0: scan, pair, real connect / disconnect
+// Scan: a DeviceWatcher over the association endpoints Windows sees nearby (classic and BLE) that are
+// NOT paired yet. Every device found is announced to the page at once ("btscan" events) and the whole
+// list comes back when the scan ends (about 12 s). Nameless BLE beacons are skipped: nobody can tell
+// what they are, and there are dozens of them in any flat.
+const PROTO_CLASSIC: &str = "{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}";
+const PROTO_LE: &str = "{bb7bb05e-5972-42b5-94fc-76eaa7084d49}";
+static SCANNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn prop_str(map: &windows_collections::IMapView<windows::core::HSTRING, windows::core::IInspectable>, key: &str) -> Option<String> {
+    let v = map.Lookup(&windows::core::HSTRING::from(key)).ok()?;
+    use windows::core::Interface;
+    let pv: windows::Foundation::IPropertyValue = v.cast().ok()?;
+    pv.GetString().ok().map(|s| s.to_string())
+}
+fn prop_bool(map: &windows_collections::IMapView<windows::core::HSTRING, windows::core::IInspectable>, key: &str) -> Option<bool> {
+    let v = map.Lookup(&windows::core::HSTRING::from(key)).ok()?;
+    use windows::core::Interface;
+    let pv: windows::Foundation::IPropertyValue = v.cast().ok()?;
+    pv.GetBoolean().ok()
+}
+fn prop_i32(map: &windows_collections::IMapView<windows::core::HSTRING, windows::core::IInspectable>, key: &str) -> Option<i32> {
+    let v = map.Lookup(&windows::core::HSTRING::from(key)).ok()?;
+    use windows::core::Interface;
+    let pv: windows::Foundation::IPropertyValue = v.cast().ok()?;
+    pv.GetInt32().ok()
+}
+
+pub fn scan() -> serde_json::Value {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    use windows::Devices::Enumeration::{DeviceInformationKind, DeviceInformationUpdate, DeviceWatcher};
+    use windows::Foundation::TypedEventHandler;
+    if SCANNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return serde_json::json!({ "ok": false, "state": "busy" });
+    }
+    let radio = diag();
+    if radio != "ok" {
+        SCANNING.store(false, std::sync::atomic::Ordering::SeqCst);
+        return serde_json::json!({ "ok": false, "state": radio });
+    }
+    let aqs = format!(
+        r#"(System.Devices.Aep.ProtocolId:="{PROTO_CLASSIC}" OR System.Devices.Aep.ProtocolId:="{PROTO_LE}") AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#False"#
+    );
+    let props: Vec<windows::core::HSTRING> = ["System.Devices.Aep.DeviceAddress", "System.Devices.Aep.IsConnected", "System.Devices.Aep.SignalStrength", "System.Devices.Aep.IsPresent", "System.Devices.Aep.ProtocolId"]
+        .iter().map(|s| windows::core::HSTRING::from(*s)).collect();
+    let props = windows_collections::IIterable::<windows::core::HSTRING>::from(props);
+    let found: Arc<Mutex<HashMap<String, serde_json::Value>>> = Arc::new(Mutex::new(HashMap::new()));
+    let r = (|| -> windows::core::Result<DeviceWatcher> {
+        let w = DeviceInformation::CreateWatcherWithKindAqsFilterAndAdditionalProperties(&windows::core::HSTRING::from(aqs), &props, DeviceInformationKind::AssociationEndpoint)?;
+        let f1 = found.clone();
+        w.Added(&TypedEventHandler::<DeviceWatcher, DeviceInformation>::new(move |_, info| {
+            if let Some(info) = info.as_ref() {
+                let id = info.Id().map(|s| s.to_string()).unwrap_or_default();
+                let name = info.Name().map(|s| s.to_string()).unwrap_or_default().trim().to_string();
+                let p = info.Properties()?;
+                let addr = prop_str(&p, "System.Devices.Aep.DeviceAddress").unwrap_or_default();
+                let le = prop_str(&p, "System.Devices.Aep.ProtocolId").map(|s| s.to_lowercase().contains("bb7bb05e")).unwrap_or(false);
+                let rssi = prop_i32(&p, "System.Devices.Aep.SignalStrength");
+                if id.is_empty() || name.is_empty() || name.starts_with("Bluetooth ") && name.contains(':') {
+                    return Ok(()); // nameless beacon
+                }
+                let v = serde_json::json!({ "id": id, "name": name.chars().take(80).collect::<String>(), "addr": addr, "le": le, "rssi": rssi });
+                let mut g = f1.lock().unwrap_or_else(|e| e.into_inner());
+                // one row per address: BLE and classic sightings of the same phone merge (classic wins)
+                let dup = g.iter().find(|(_, x)| !addr.is_empty() && x["addr"].as_str() == Some(addr.as_str())).map(|(k, x)| (k.clone(), x["le"].as_bool().unwrap_or(false)));
+                match dup {
+                    Some((k, old_le)) => { if old_le && !le { g.remove(&k); g.insert(id.clone(), v.clone()); } }
+                    None => { g.insert(id.clone(), v.clone()); }
+                }
+                drop(g);
+                crate::sys::emit("btscan", serde_json::json!({ "t": "found", "dev": v }));
+            }
+            Ok(())
+        }))?;
+        let f2 = found.clone();
+        w.Updated(&TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, up| {
+            if let Some(up) = up.as_ref() {
+                let id = up.Id().map(|s| s.to_string()).unwrap_or_default();
+                if let Ok(p) = up.Properties() {
+                    let mut g = f2.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(v) = g.get_mut(&id) {
+                        if let Some(r) = prop_i32(&p, "System.Devices.Aep.SignalStrength") { v["rssi"] = serde_json::json!(r); }
+                        if let Some(false) = prop_bool(&p, "System.Devices.Aep.IsPresent") { v["gone"] = serde_json::json!(true); }
+                    }
+                }
+            }
+            Ok(())
+        }))?;
+        w.Start()?;
+        Ok(w)
+    })();
+    let out = match r {
+        Ok(w) => {
+            std::thread::sleep(std::time::Duration::from_secs(12));
+            let _ = w.Stop();
+            let g = found.lock().unwrap_or_else(|e| e.into_inner());
+            let mut list: Vec<serde_json::Value> = g.values().filter(|v| v["gone"] != serde_json::json!(true)).cloned().collect();
+            list.sort_by(|a, b| b["rssi"].as_i64().unwrap_or(-200).cmp(&a["rssi"].as_i64().unwrap_or(-200)));
+            serde_json::json!({ "ok": true, "items": list })
+        }
+        Err(e) => serde_json::json!({ "ok": false, "state": format!("watcher: {e}") }),
+    };
+    SCANNING.store(false, std::sync::atomic::Ordering::SeqCst);
+    crate::sys::emit("btscan", serde_json::json!({ "t": "done" }));
+    out
+}
+
+/// Pairs with a device found by scan(). Custom pairing answers whatever the device asks: a plain
+/// confirm, a PIN to show (the HUD shows it, and it is accepted — the user compares it on the other
+/// screen), a PIN match, or a PIN to type (legacy headsets: "0000").
+pub fn pair(id: &str) -> serde_json::Value {
+    use windows::Devices::Enumeration::{DeviceInformationCustomPairing, DevicePairingKinds, DevicePairingProtectionLevel, DevicePairingRequestedEventArgs, DevicePairingResultStatus};
+    use windows::Foundation::TypedEventHandler;
+    let Some(info) = wait(DeviceInformation::CreateFromIdAsync(&windows::core::HSTRING::from(id)), 6000) else { return serde_json::json!({ "ok": false, "state": "not-found" }) };
+    let Ok(pairing) = info.Pairing() else { return serde_json::json!({ "ok": false, "state": "no-pairing" }) };
+    if matches!(pairing.IsPaired(), Ok(true)) {
+        return serde_json::json!({ "ok": true, "state": "paired" });
+    }
+    if !matches!(pairing.CanPair(), Ok(true)) {
+        return serde_json::json!({ "ok": false, "state": "cannot-pair" });
+    }
+    let Ok(custom) = pairing.Custom() else { return serde_json::json!({ "ok": false, "state": "no-custom" }) };
+    let token = custom.PairingRequested(&TypedEventHandler::<DeviceInformationCustomPairing, DevicePairingRequestedEventArgs>::new(|_, args| {
+        if let Some(a) = args.as_ref() {
+            let kind = a.PairingKind()?;
+            if kind == DevicePairingKinds::ProvidePin {
+                a.AcceptWithPin(&windows::core::HSTRING::from("0000"))?;
+            } else {
+                if kind == DevicePairingKinds::DisplayPin || kind == DevicePairingKinds::ConfirmPinMatch {
+                    let pin = a.Pin().map(|s| s.to_string()).unwrap_or_default();
+                    crate::sys::helper(serde_json::json!({ "t": "btpin", "pin": pin }));
+                }
+                a.Accept()?;
+            }
+        }
+        Ok(())
+    }));
+    let kinds = DevicePairingKinds(DevicePairingKinds::ConfirmOnly.0 | DevicePairingKinds::DisplayPin.0 | DevicePairingKinds::ProvidePin.0 | DevicePairingKinds::ConfirmPinMatch.0);
+    let res = wait(custom.PairWithProtectionLevelAsync(kinds, DevicePairingProtectionLevel::Default), 60000);
+    if let Ok(t) = token {
+        let _ = custom.RemovePairingRequested(t);
+    }
+    match res.and_then(|r| r.Status().ok()) {
+        Some(DevicePairingResultStatus::Paired) | Some(DevicePairingResultStatus::AlreadyPaired) => serde_json::json!({ "ok": true, "state": "paired" }),
+        Some(s) => serde_json::json!({ "ok": false, "state": format!("status-{}", s.0) }),
+        None => serde_json::json!({ "ok": false, "state": "timeout" }),
+    }
+}
+
+// audio devices (headphones, speakers, car kits) connect and disconnect through their profiles:
+// switching A2DP sink / Handsfree / Headset off and on again is what Windows' own "Connect" does
+const SVC_A2DP: windows::core::GUID = windows::core::GUID::from_u128(0x0000110b_0000_1000_8000_00805f9b34fb);
+const SVC_HFP: windows::core::GUID = windows::core::GUID::from_u128(0x0000111e_0000_1000_8000_00805f9b34fb);
+const SVC_HSP: windows::core::GUID = windows::core::GUID::from_u128(0x00001108_0000_1000_8000_00805f9b34fb);
+const SVC_AVRCP: windows::core::GUID = windows::core::GUID::from_u128(0x0000110e_0000_1000_8000_00805f9b34fb);
+
+fn is_audio(addr: u64) -> bool {
+    // Class of Device: major class 0x04 = Audio/Video
+    let info = device_info(addr);
+    info.map(|i| ((i.ulClassofDevice >> 8) & 0x1f) == 0x04).unwrap_or(false)
+}
+fn device_info(addr: u64) -> Option<windows::Win32::Devices::Bluetooth::BLUETOOTH_DEVICE_INFO> {
+    use windows::Win32::Devices::Bluetooth::*;
+    let mut di = BLUETOOTH_DEVICE_INFO { dwSize: std::mem::size_of::<BLUETOOTH_DEVICE_INFO>() as u32, ..Default::default() };
+    di.Address.Anonymous.ullLong = addr;
+    let r = unsafe { BluetoothGetDeviceInfo(None, &mut di) };
+    (r == 0).then_some(di)
+}
+/// Turns a device's audio profiles off (and on again for connect). Returns how many services answered.
+fn audio_services(addr: u64, enable: bool) -> usize {
+    use windows::Win32::Devices::Bluetooth::*;
+    let Some(di) = device_info(addr) else { return 0 };
+    let mut ok = 0;
+    for g in [SVC_A2DP, SVC_HFP, SVC_HSP, SVC_AVRCP] {
+        let r = unsafe { BluetoothSetServiceState(None, &di, &g, if enable { BLUETOOTH_SERVICE_ENABLE } else { BLUETOOTH_SERVICE_DISABLE }) };
+        if r == 0 {
+            ok += 1;
+        }
+    }
+    ok
+}
+fn wait_status(dev: &BluetoothDevice, want: bool, ms: u64) -> bool {
+    let mut t = 0;
+    while t < ms {
+        if matches!(dev.ConnectionStatus(), Ok(BluetoothConnectionStatus::Connected)) == want {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        t += 400;
+    }
+    false
+}
+/// Connect: audio devices get their profiles cycled (the real connect); others get the RFCOMM nudge.
+pub fn connect2(raw: &str) -> String {
+    let Some(addr) = addr_of(raw) else { return "bad-address".into() };
+    let radio = diag();
+    if radio == "radio-off" || radio == "radio-disabled" { return radio; }
+    if is_audio(addr) {
+        audio_services(addr, false);
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        if audio_services(addr, true) > 0 {
+            if let Some(dev) = wait(BluetoothDevice::FromBluetoothAddressAsync(addr), 5000) {
+                if wait_status(&dev, true, 9000) { return "connected".into(); }
+            }
+        }
+    }
+    connect(raw)
+}
+/// Disconnect: audio profiles off (Windows drops the link); the services come back on at the next
+/// connect. Non-audio links close by themselves once nothing uses them, so they are only reported.
+pub fn disconnect(raw: &str) -> String {
+    let Some(addr) = addr_of(raw) else { return "bad-address".into() };
+    let Some(dev) = wait(BluetoothDevice::FromBluetoothAddressAsync(addr), 5000) else { return "not-found".into() };
+    if !matches!(dev.ConnectionStatus(), Ok(BluetoothConnectionStatus::Connected)) { return "disconnected".into(); }
+    if audio_services(addr, false) > 0 {
+        let ok = wait_status(&dev, false, 8000);
+        // the profiles stay off until the next "connect" here switches them on again (switching
+        // them on is itself a connect, so doing it now would undo the disconnect)
+        if ok { return "disconnected".into(); }
+    }
+    drop(dev);
+    "not-audio".into()
+}

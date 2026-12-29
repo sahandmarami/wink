@@ -15,8 +15,7 @@
 //     back to the last seq it saw, downloads, decrypts and checks the sha256. After the receiver's
 //     ack the sender deletes the chunk messages again, so the Bale chat stays clean.
 //
-// Whatever Bale app messages arrive at the bot still go to the Relay panel (relay.rs) — this module
-// never calls getUpdates, so the two never fight over the update queue.
+// Only bale::discover_chat reads the bot's update queue (once, to learn the user's chat id).
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
@@ -34,14 +33,15 @@ use hmac::{Hmac, Mac};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::{relay, settings, sys};
+use crate::{bale, settings, sys, toast};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CHUNK: usize = 18 * 1024 * 1024; // plaintext per chunk; +28 bytes of nonce/tag stays under Bale's 20 MB getFile cap
 const PAR: usize = 3; // chunks in flight at once
 pub const DEFAULT_PORT: u16 = 47821;
 const DISCO_PORT: u16 = 47822;
-const APK_URL: &str = "https://github.com/sahandmarami/wink/releases/latest/download/Wink-Phone.apk";
+// jsDelivr serves the dist branch fast where GitHub is slow or blocked (Iran)
+const APK_URL: &str = "https://cdn.jsdelivr.net/gh/sahandmarami/wink@dist/Wink-Phone.apk";
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -107,7 +107,7 @@ fn computer() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into())
 }
 fn bale_ready() -> bool {
-    !relay::token("bale").is_empty() && relay::chat_id("bale") != 0
+    !bale::token().is_empty() && bale::chat_id() != 0
 }
 fn paired_keys() -> bool {
     key().is_some() && !secret().is_empty()
@@ -241,19 +241,19 @@ fn mark_seen(id: &str) {
 
 // ---------------------------------------------------------------- Bale plumbing
 fn bale(method: &str, body: Value) -> Option<Value> {
-    relay::call("bale", method, Some(&body), None)
+    bale::call(method, &body)
 }
 /// Uploads one blob as a document into the user's chat with the bot → (message_id, file_id).
 fn upload_doc(bytes: &[u8], name: &str) -> Result<(i64, String), String> {
-    let t = relay::token("bale");
-    let cid = relay::chat_id("bale");
+    let t = bale::token();
+    let cid = bale::chat_id();
     if t.is_empty() || cid == 0 {
         return Err("bale is not set up".into());
     }
     let url = format!("https://tapi.bale.ai/bot{t}/sendDocument");
     let mut last = String::new();
     for attempt in 0..3 {
-        let mut c = std::process::Command::new(relay::curl_path());
+        let mut c = std::process::Command::new(bale::curl_path());
         c.creation_flags(CREATE_NO_WINDOW)
             .arg("-sS").arg("-m").arg("900").arg("--connect-timeout").arg("15").arg("-H").arg("Expect:").arg("-X").arg("POST")
             .arg("-F").arg(format!("chat_id={cid}"))
@@ -291,7 +291,7 @@ fn upload_doc(bytes: &[u8], name: &str) -> Result<(i64, String), String> {
     Err(last)
 }
 fn download_fid(fid: &str) -> Result<Vec<u8>, String> {
-    let t = relay::token("bale");
+    let t = bale::token();
     let mut last = String::new();
     for attempt in 0..3 {
         let v = bale("getFile", json!({ "file_id": fid }));
@@ -302,7 +302,7 @@ fn download_fid(fid: &str) -> Result<Vec<u8>, String> {
         };
         let fp = v["result"]["file_path"].as_str().unwrap_or(fid).to_string();
         let url = if fp.starts_with("http") { fp } else { format!("https://tapi.bale.ai/file/bot{t}/{fp}") };
-        let out = std::process::Command::new(relay::curl_path())
+        let out = std::process::Command::new(bale::curl_path())
             .creation_flags(CREATE_NO_WINDOW)
             .arg("-sS").arg("-m").arg("900").arg("-L").arg("--fail").arg(&url)
             .output();
@@ -316,7 +316,7 @@ fn download_fid(fid: &str) -> Result<Vec<u8>, String> {
     Err(last)
 }
 fn delete_msgs(mids: Vec<i64>) {
-    let cid = relay::chat_id("bale");
+    let cid = bale::chat_id();
     if cid == 0 || mids.is_empty() {
         return;
     }
@@ -355,6 +355,43 @@ fn publish() {
 fn take_text(id: &str, text: &str, at: u64, via: &str) {
     push(json!({ "id": id, "mine": false, "kind": "text", "text": text, "at": at, "st": "done", "via": via }));
     sys::helper(json!({ "t": "phone", "kind": "text" }));
+    notify(text);
+}
+/// A Windows notification for what the phone sent (Settings: "Notify me about phone messages").
+fn notify(text: &str) {
+    if settings::get("phoneToast") == Value::Bool(false) {
+        return;
+    }
+    let dev = s("phone_device");
+    let title = if dev.is_empty() { "Wink Phone".to_string() } else { format!("Wink Phone · {dev}") };
+    toast::show(&title, &text.chars().take(240).collect::<String>());
+}
+fn notify_file(name: &str) {
+    let ext = ext_of(name);
+    let what = if matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif" | "heic" | "bmp") {
+        "🖼 عکس"
+    } else if matches!(ext.as_str(), "mp4" | "mkv" | "mov" | "m4v" | "3gp" | "webm" | "avi") {
+        "🎬 ویدیو"
+    } else {
+        "📄 فایل"
+    };
+    notify(&format!("{what}: {name}"));
+}
+/// Base64 of a received/sent picture for the inline chat preview (images only, ≤15 MB).
+pub fn read_file(path: &str) -> Option<String> {
+    let known = MSGS.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|v| v["path"].as_str() == Some(path));
+    if !known {
+        return None; // only files that belong to this chat are ever handed to the page
+    }
+    bale::read_file_b64(path)
+}
+/// Opens a chat file in its default app / shows it in Explorer (only files of this chat).
+pub fn open_file(path: &str, reveal: bool) {
+    let known = MSGS.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|v| v["path"].as_str() == Some(path));
+    if !known || !Path::new(path).exists() {
+        return;
+    }
+    if reveal { sys::reveal_in_folder(path) } else { sys::shell_open(path, None) }
 }
 fn take_hello(id: &str, device: &str, via: &str) {
     settings::put("phone_paired", json!(true));
@@ -388,7 +425,7 @@ fn take_bale_item(m: &Value) -> Result<(), String> {
     let size = m["z"].as_u64().unwrap_or(0);
     let chunks: Vec<String> = m["c"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     let want_hash = m["h"].as_str().unwrap_or("").to_string();
-    let to = relay::dedupe(&dir(), &name);
+    let to = bale::dedupe(&dir(), &name);
     let part = part_of(&to);
     push(json!({ "id": id, "mine": false, "kind": "file", "name": name, "size": size, "path": to.to_string_lossy(), "at": at, "st": "receiving", "via": "bale", "p": 0 }));
     let file = std::fs::File::create(&part).map_err(|e| format!("create: {e}"))?;
@@ -448,6 +485,7 @@ fn take_bale_item(m: &Value) -> Result<(), String> {
     upd(&id, true, |v| { v["st"] = json!("done"); v["p"] = json!(100); });
     sys::log(&format!("phone: received {} ({size} bytes, bale)", to.display()));
     sys::helper(json!({ "t": "phone", "kind": "file" }));
+    notify_file(&name);
     Ok(())
 }
 fn part_of(to: &Path) -> PathBuf {
@@ -578,7 +616,7 @@ fn deliver(o: Out) {
             (None, Some(p)) => {
                 let name = Path::new(p).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
                 let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-                (json!({ "id": o.id, "k": "file", "n": name, "mm": relay::mime_of(&ext_of(&name)), "z": size, "at": sys::now_ms() }), Some(p.clone()))
+                (json!({ "id": o.id, "k": "file", "n": name, "mm": bale::mime_of(&ext_of(&name)), "z": size, "at": sys::now_ms() }), Some(p.clone()))
             }
             _ => return,
         };
@@ -688,7 +726,7 @@ fn send_bale(o: &Out) -> Result<(), String> {
         }
         m["k"] = json!("file");
         m["n"] = json!(name);
-        m["mm"] = json!(relay::mime_of(&ext_of(&name)));
+        m["mm"] = json!(bale::mime_of(&ext_of(&name)));
         m["z"] = json!(size);
         m["h"] = json!(hash);
         m["c"] = json!(got.into_iter().map(|x| x.map(|(_, f)| f).unwrap_or_default()).collect::<Vec<_>>());
@@ -942,7 +980,7 @@ fn lan_item(c: &mut TcpStream, rd: &mut BufReader<TcpStream>, target: &str, len:
         return reply(c, 200, &json!({ "ok": true, "dup": true }));
     }
     let name = clean_name(&qparam(target, "n").unwrap_or_else(|| "file".into()));
-    let to = relay::dedupe(&dir(), &name);
+    let to = bale::dedupe(&dir(), &name);
     let part = part_of(&to);
     push(json!({ "id": id, "mine": false, "kind": "file", "name": name, "size": len, "path": to.to_string_lossy(), "at": at, "st": "receiving", "via": "lan", "p": 0 }));
     let Ok(mut f) = std::fs::File::create(&part) else {
@@ -978,6 +1016,7 @@ fn lan_item(c: &mut TcpStream, rd: &mut BufReader<TcpStream>, target: &str, len:
     upd(&id, true, |v| { v["st"] = json!("done"); v["p"] = json!(100); });
     sys::log(&format!("phone: received {} ({len} bytes, lan)", to.display()));
     sys::helper(json!({ "t": "phone", "kind": "file" }));
+    notify_file(&to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
     reply(c, 200, &json!({ "ok": true }));
 }
 
@@ -1037,10 +1076,10 @@ fn new_keys() {
 }
 /// The pairing QR: everything the phone needs, so nothing is ever typed.
 pub fn qr(fresh: bool) -> Value {
-    if relay::token("bale").is_empty() {
+    if bale::token().is_empty() {
         return json!({ "ok": false, "state": "no-token" });
     }
-    if relay::chat_id("bale") == 0 {
+    if bale::chat_id() == 0 {
         return json!({ "ok": false, "state": "no-chat" });
     }
     if fresh || !paired_keys() {
@@ -1049,8 +1088,8 @@ pub fn qr(fresh: bool) -> Value {
     }
     let data = json!({
         "w": 1,
-        "t": relay::token("bale"),
-        "c": relay::chat_id("bale"),
+        "t": bale::token(),
+        "c": bale::chat_id(),
         "k": s("phone_key"),
         "s": secret(),
         "i": local_ips(),
@@ -1080,10 +1119,13 @@ pub fn list() -> Value {
     Value::Array(g.clone())
 }
 pub fn status() -> Value {
+    if !bale::token().is_empty() && bale::chat_id() == 0 {
+        bale::discover_chat();
+    }
     json!({
-        "token": !relay::token("bale").is_empty(),
-        "chat": relay::chat_id("bale") != 0,
-        "user": settings::get("relay_bale_user").as_str().unwrap_or_default(),
+        "token": !bale::token().is_empty(),
+        "chat": bale::chat_id() != 0,
+        "user": bale::user(),
         "keys": paired_keys(),
         "paired": settings::flag("phone_paired"),
         "device": s("phone_device"),
