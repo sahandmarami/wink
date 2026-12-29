@@ -78,11 +78,17 @@ class Prefs(ctx: Context) {
         get() = sp.getString("lastIp", "") ?: ""
         set(v) { sp.edit().putString("lastIp", v).apply() }
 
-    /** Instant delivery in the background: keeps a (silent, hideable) foreground service running.
-     *  Off by default since 2.8.0 — background checks run through WorkManager instead. */
+    /** Instant delivery in the background: keeps a foreground service (on a silent, minimum-importance
+     *  channel the user can hide) with a live connection to the PC. 2.8.0 had it off by default and
+     *  relied on WorkManager alone (≥15 min, often hours on Samsung), so PC messages never seemed to
+     *  notify. 2.8.1: on by default (new key, so 2.8.0's default-off does not carry over). */
     var keepAlive: Boolean
-        get() = sp.getBoolean("keepAlive2", false)
-        set(v) { sp.edit().putBoolean("keepAlive2", v).apply() }
+        get() = sp.getBoolean("instant3", true)
+        set(v) { sp.edit().putBoolean("instant3", v).apply() }
+    /** The user closed the "remove the battery limit" hint in the chat. */
+    var batteryHintClosed: Boolean
+        get() = sp.getBoolean("batteryHintClosed", false)
+        set(v) { sp.edit().putBoolean("batteryHintClosed", v).apply() }
 
     // look
     var palette: Int

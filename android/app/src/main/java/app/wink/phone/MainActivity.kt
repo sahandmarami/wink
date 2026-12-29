@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     }
     private val askPerm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         val cb = permDone; permDone = null
+        Health.refresh(this)
         cb?.invoke(res.isNotEmpty() && res.values.all { it })
     }
 
@@ -84,7 +85,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) want += Manifest.permission.POST_NOTIFICATIONS
         if (Build.VERSION.SDK_INT < 29 && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) want += Manifest.permission.WRITE_EXTERNAL_STORAGE
         if (want.isNotEmpty()) askPerm.launch(want.toTypedArray())
-        if (savedInstanceState == null) handleShare(intent)
+        if (savedInstanceState == null) { handleShare(intent); handleOpen(intent) }
         CheckWorker.schedule(this)
         // a quiet look for a new version (at most every 12 hours); the chat shows a banner when there is one
         if (Engine.prefs.autoUpdate && System.currentTimeMillis() - Engine.prefs.lastUpdateCheck > 12 * 3600_000L) {
@@ -94,7 +95,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleShare(intent)
+        handleOpen(intent)
+    }
+
+    /** A tap on a message notification: show the chat, whatever tab was open. */
+    private fun handleOpen(i: Intent?) {
+        if (i?.getBooleanExtra(Notifier.EXTRA_CHAT, false) == true) {
+            Health.openChat.value = Health.openChat.value + 1
+            i.removeExtra(Notifier.EXTRA_CHAT)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // back from system settings (notifications, battery): show the new state
+        Health.refresh(this)
     }
 
     override fun onStart() {

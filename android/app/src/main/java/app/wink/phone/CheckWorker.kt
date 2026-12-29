@@ -4,7 +4,10 @@ import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.core.app.NotificationCompat
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -20,6 +23,9 @@ import java.util.concurrent.TimeUnit
  */
 class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
+        // instant delivery got killed (Samsung, low memory)? Bring it back — allowed from the background
+        // once Wink is excluded from battery optimization; otherwise it fails quietly until the next visit.
+        if (Engine.prefs.pairing != null && Engine.prefs.keepAlive && !Engine.serviceOn) Engine.startService()
         if (Engine.prefs.pairing != null) {
             try { Engine.checkOnce() } catch (_: Exception) {}
         }
@@ -28,6 +34,13 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         }
         return Result.success()
     }
+
+    // an expedited run on Android 8–11 is a short foreground job and needs a notification
+    override suspend fun getForegroundInfo(): ForegroundInfo = ForegroundInfo(
+        3, NotificationCompat.Builder(applicationContext, Notifier.CH_XFER)
+            .setSmallIcon(R.drawable.ic_stat).setContentTitle("Wink").setContentText("بررسی پیام‌های تازه…")
+            .setSilent(true).setPriority(NotificationCompat.PRIORITY_LOW).build(),
+    )
 
     companion object {
         private const val PERIODIC = "wink-check"
@@ -42,7 +55,8 @@ class CheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         /** One check as soon as the network allows. */
         fun now(ctx: Context) {
             val c = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-            val req = OneTimeWorkRequestBuilder<CheckWorker>().setConstraints(c).build()
+            val req = OneTimeWorkRequestBuilder<CheckWorker>().setConstraints(c)
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, req)
         }
     }

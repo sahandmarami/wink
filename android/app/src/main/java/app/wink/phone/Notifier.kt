@@ -35,10 +35,29 @@ object Notifier {
         })
     }
 
-    fun openApp(ctx: Context): PendingIntent = PendingIntent.getActivity(
-        ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+    const val EXTRA_CHAT = "app.wink.phone.OPEN_CHAT"
+
+    /** Opens Wink on the chat tab (MainActivity is singleTask: an open copy gets onNewIntent). */
+    fun openApp(ctx: Context, req: Int = 0): PendingIntent = PendingIntent.getActivity(
+        ctx, req,
+        Intent(ctx, MainActivity::class.java)
+            .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .putExtra(EXTRA_CHAT, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+
+    /** Whether a message notification can show at all: the app's notifications (POST_NOTIFICATIONS
+     *  on Android 13+, or the app switch in system settings) and the messages channel are on. */
+    fun canShow(ctx: Context): Boolean {
+        val nmc = NotificationManagerCompat.from(ctx)
+        if (!nmc.areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= 26) {
+            val ch = ctx.getSystemService(NotificationManager::class.java).getNotificationChannel(CH_MSG)
+            if (ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE) return false
+        }
+        return true
+    }
 
     /** A message from the PC: one chat notification that collects what arrived while the app was away. */
     fun incoming(ctx: Context, text: String) {
@@ -60,8 +79,10 @@ object Notifier {
             .setContentText(text.take(200))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(openApp(ctx))
+            .setContentIntent(openApp(ctx, ID_MSG))
             .setAutoCancel(true)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setOnlyAlertOnce(false)
             .setNumber(synchronized(unread) { unread.size })
             .build()
         try { NotificationManagerCompat.from(ctx).notify(ID_MSG, n) } catch (_: SecurityException) {}

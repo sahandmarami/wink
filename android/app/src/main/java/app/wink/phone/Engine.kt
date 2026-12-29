@@ -361,7 +361,9 @@ object Engine {
 
     private suspend fun baleLoop() {
         while (true) {
-            delay(if (visible) 1500 else if (serviceOn) 4000 else 8000)
+            // in the background with instant delivery on: the PC talks over the Wi-Fi while we long-poll it,
+            // so Bale only needs a slow look then; without the Wi-Fi road, Bale is the only way in
+            delay(if (visible) 1500 else if (serviceOn) (if (lanBase != null) 20_000 else 5000) else 8000)
             if (!active) continue
             baleStep(false)
         }

@@ -100,6 +100,9 @@ fun App(a: Actions) {
     val w = LocalW.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val ime = WindowInsets.isImeVisible
+    // a tapped message notification always lands on the chat
+    val openChat by Health.openChat.collectAsState()
+    LaunchedEffect(openChat) { if (openChat > 0) tab = 0 }
     Scaffold(
         containerColor = w.bg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -186,11 +189,45 @@ fun ChatTab(a: Actions, openShare: () -> Unit) {
             }
         }
         (up as? Updater.St.Downloading)?.let { d -> LinearProgressIndicator(progress = { d.p / 100f }, modifier = Modifier.fillMaxWidth().height(3.dp), color = w.accent) }
+        if (paired) {
+            val notifOk by Health.notifOk.collectAsState()
+            val batteryOk by Health.batteryOk.collectAsState()
+            var batteryClosed by remember { mutableStateOf(Engine.prefs.batteryHintClosed) }
+            if (!notifOk && Engine.prefs.notify) {
+                HintBar(Icons.Filled.NotificationsOff, "اعلان‌های وینک خاموش است؛ پیام‌های کامپیوتر خبر نمی‌دهند. برای روشن کردن بزن", w.bad, onClick = { askNotifications(ctx, a) })
+            } else if (!batteryOk && Engine.prefs.keepAlive && !batteryClosed) {
+                HintBar(Icons.Filled.BatteryAlert, "تا اندروید وینک را در پس‌زمینه نخواباند و پیام‌ها فوری برسند، محدودیت باتری را بردار. بزن", w.accent,
+                    onClick = { Health.askBattery(ctx) }, onClose = { batteryClosed = true; Engine.prefs.batteryHintClosed = true })
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Wallpaper()
             if (!paired) PairScreen(a, openShare) else Chat(a)
         }
     }
+}
+
+/** A one-line banner under the chat bar (notifications off, battery limit). */
+@Composable
+fun HintBar(icon: ImageVector, text: String, color: Color, onClick: () -> Unit, onClose: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().background(color).clickable(onClick = onClick).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Color.White)
+        Spacer(Modifier.width(10.dp))
+        Text(text, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
+        if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "بستن", tint = Color.White) }
+        else Spacer(Modifier.width(10.dp))
+    }
+}
+
+/** Android 13+: ask for POST_NOTIFICATIONS; if it was refused for good (or the app switch / channel is
+ *  off), open Wink's notification settings instead. */
+fun askNotifications(ctx: Context, a: Actions) {
+    if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        a.askPerms(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS)) { ok ->
+            Health.refresh(ctx)
+            if (!ok || !Notifier.canShow(ctx)) Health.notifSettings(ctx)
+        }
+    } else Health.notifSettings(ctx)
 }
 
 /** The chat background: a soft two-tone gradient with a faint dot pattern (can be switched off). */
@@ -534,19 +571,34 @@ fun SettingsTab(a: Actions) {
                     }
                     TextButton(onClick = a.scan) { Text(if (paired) "جفت دوباره" else "اسکن", color = w.accent) }
                 }
-                SwitchRow("دریافت فوری در پس‌زمینه", "خاموش: هر ۱۵ دقیقه یک بار و هر بار که اپ را باز کنی پیام‌ها می‌رسند، بدون اعلان دائمی. روشن: پیام‌ها فوراً می‌رسند ولی اندروید یک اعلان بی‌صدا نگه می‌دارد (می‌توانی آن دسته را در تنظیمات اعلان مخفی کنی).", keep) {
+                SwitchRow("دریافت فوری در پس‌زمینه", "روشن (پیشنهادی): پیام‌های کامپیوتر همان لحظه می‌رسند و اعلان می‌دهند؛ اندروید یک اعلان کوچک و بی‌صدا نگه می‌دارد که می‌توانی مخفی‌اش کنی (نگهش دار ← خاموش کردن «دریافت فوری در پس‌زمینه»). خاموش: فقط هر ۱۵ دقیقه یا بیشتر (در سامسونگ گاهی ساعت‌ها) یک بار بررسی می‌شود.", keep) {
                     keep = it; Engine.prefs.keepAlive = it
                     if (it) Engine.startService()
+                }
+                val batteryOk by Health.batteryOk.collectAsState()
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("کار در پس‌زمینه (باتری)", color = w.text)
+                        Text(if (batteryOk) "آزاد ✓ — اندروید وینک را نمی‌خواباند" else "محدود — اندروید (به‌خصوص سامسونگ) ممکن است وینک را بخواباند و پیام‌ها دیر برسند", color = if (batteryOk) w.good else w.bad, fontSize = 12.sp, lineHeight = 18.sp)
+                    }
+                    if (!batteryOk) TextButton(onClick = { Health.askBattery(ctx) }) { Text("آزاد کن", color = w.accent) }
+                }
+                TextButton(onClick = { try { ctx.startActivity(Health.appDetails(ctx).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {} }) {
+                    Text("سامسونگ: اطلاعات برنامه ← باتری ← «بدون محدودیت»", color = w.accent, fontSize = 13.sp)
                 }
                 if (paired) TextButton(onClick = { askUnpair = true }) { Text("جدا کردن این گوشی", color = w.bad) }
             }
             Section("اعلان‌ها") {
                 SwitchRow("اعلان پیام‌های کامپیوتر", "وقتی وینکِ کامپیوتر چیزی می‌فرستد", notify) { notify = it; Engine.prefs.notify = it }
-                TextButton(onClick = {
-                    val i = if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                    else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName))
-                    try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-                }) { Text("تنظیمات اعلان اندروید", color = w.accent) }
+                val notifOk by Health.notifOk.collectAsState()
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("اجازه‌ی اعلان در اندروید", color = w.text)
+                        Text(if (notifOk) "داده شده ✓" else "داده نشده — هیچ اعلانی دیده نمی‌شود", color = if (notifOk) w.good else w.bad, fontSize = 12.sp)
+                    }
+                    if (!notifOk) TextButton(onClick = { askNotifications(ctx, a) }) { Text("روشن کن", color = w.accent) }
+                }
+                TextButton(onClick = { Health.notifSettings(ctx) }) { Text("تنظیمات اعلان اندروید", color = w.accent) }
             }
             Section("به‌روزرسانی") {
                 Text("نسخه‌ی ${Updater.currentName(ctx)} (${Updater.currentCode(ctx)})", color = w.text)

@@ -10,6 +10,9 @@ class WinkApp : Application(), ImageLoaderFactory {
         super.onCreate()
         Notifier.channels(this)
         Engine.init(this)
+        // background checks are unique periodic work (KEEP): enqueueing on every start is cheap and makes
+        // sure they exist even if the activity was never opened since an update
+        try { CheckWorker.schedule(this) } catch (_: Exception) {}
     }
 
     // pictures and the first frame of videos in the chat

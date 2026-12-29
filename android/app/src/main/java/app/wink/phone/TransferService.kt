@@ -31,7 +31,7 @@ class TransferService : Service() {
         val text = when {
             Share.busy.value > 0 -> "اشتراک با گوشی دیگر در جریان است"
             busy > 0 -> "در حال انتقال $busy مورد · $road"
-            else -> "آماده‌ی دریافت از ${Engine.pcName.value.ifEmpty { "کامپیوتر" }}"
+            else -> "آماده‌ی دریافت فوری از ${Engine.pcName.value.ifEmpty { "کامپیوتر" }} · برای مخفی‌کردن این اعلان، نگهش دار"
         }
         return NotificationCompat.Builder(this, if (keep) Notifier.CH_SERVICE else Notifier.CH_XFER)
             .setSmallIcon(R.drawable.ic_stat)
@@ -40,7 +40,7 @@ class TransferService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setPriority(if (keep) NotificationCompat.PRIORITY_MIN else NotificationCompat.PRIORITY_LOW)
-            .setContentIntent(Notifier.openApp(this))
+            .setContentIntent(Notifier.openApp(this, 1))
             .build()
     }
 
