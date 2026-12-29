@@ -517,7 +517,7 @@ fun SettingsTab(a: Actions) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(w.bg).padding(3.dp)) {
                     for ((k, label) in listOf("system" to "خودکار", "dark" to "تیره", "light" to "روشن")) {
                         val on = Look.mode == k
-                        Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (on) w.accent else Color.Transparent).clickable { Look.setMode(k) }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (on) w.accent else Color.Transparent).clickable { Look.pickMode(k) }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                             Text(label, color = if (on) Color.White else w.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
                         }
                     }

@@ -107,7 +107,7 @@ object Look {
     var wallpaper by mutableStateOf(true)
     fun load() { pal = Engine.prefs.palette; mode = Engine.prefs.mode; wallpaper = Engine.prefs.wallpaper }
     fun setPalette(i: Int) { pal = i; Engine.prefs.palette = i }
-    fun setMode(m: String) { mode = m; Engine.prefs.mode = m }
+    fun pickMode(m: String) { mode = m; Engine.prefs.mode = m }
     fun setWall(on: Boolean) { wallpaper = on; Engine.prefs.wallpaper = on }
 }
 
