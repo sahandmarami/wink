@@ -657,3 +657,18 @@ body.lang-fa .relay-bar input:placeholder-shown, body.lang-fa #stack-head input:
 /* panels without a header row (settings, notifications, clipboard…) no longer start flush against the top edge */
 #stack-head:not(.on) + #stack-list { padding-top: 8px; }
 #stack:not(.chat) #stack-list { padding-bottom: 8px; }
+
+/* settings: a narrow, compact column (2.8.1 — the 440 px rows felt long and empty); controls sit next to their labels */
+#stack.narrow { width: 316px; margin-left: -158px; }
+#stack.narrow #stack-list { padding-left: 10px; padding-right: 10px; gap: 4px; }
+#stack.narrow .row.set { height: 28px; border-radius: 14px; padding: 0 6px 0 11px; font-size: 12px; gap: 8px; }
+body.lang-fa #stack.narrow .row.set { padding: 0 11px 0 6px; }
+#stack.narrow .row.set .lbl { flex: 0 1 auto; margin-inline-end: auto; }
+#stack.narrow .row.set .seg button { padding: 0 6px; font-size: 10.5px; height: 19px; }
+#stack.narrow .row.set.more-btn { height: 24px; }
+#stack.narrow .row.set.info.foot { height: 26px; padding: 0 4px 0 11px; }
+body.lang-fa #stack.narrow .row.set.info.foot { padding: 0 11px 0 4px; }
+#stack.narrow .row.set .go { height: 20px; padding: 0 8px; font-size: 10.5px; }
+#stack.narrow .row.set.sp { height: auto; min-height: 40px; padding-top: 5px; padding-bottom: 5px; }
+#stack.narrow .row.set.info.foot .foot-txt { font-size: 10.5px; }
+#stack.narrow .row.set.info.foot .go { padding: 0 7px; }

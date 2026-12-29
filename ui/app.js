@@ -559,6 +559,7 @@ function setStack(open, kind) {
     st.manual = 'tools';
     if (kind === 'notifs') { st.unseen = 0; updateBadge(); }
     stackEl.classList.toggle('chat', kind === 'phone');
+    stackEl.classList.toggle('narrow', kind === 'settings');   // settings: a compact column, not a wide sheet
     renderStack();
     if (kind !== 'phone') stackList.scrollTop = 0;
     stackEl.classList.add('fresh'); clearTimeout(freshT); freshT = setTimeout(() => stackEl.classList.remove('fresh'), 800);
