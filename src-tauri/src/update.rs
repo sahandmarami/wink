@@ -61,13 +61,23 @@ fn get(url: &str, secs: u32) -> Option<Vec<u8>> {
 fn cdns() -> [String; 3] {
     ["cdn", "fastly", "gcore"].map(|h| format!("https://{h}.jsdelivr.net/gh/{REPO}"))
 }
-/// Every place latest.json lives, mirrors first.
+/// Every place latest.json lives. jsDelivr ignores the ?t= query, so its @dist copies can lag a release by
+/// hours; GitHub and raw.githubusercontent are fresh but often blocked in Iran. That is why all of them are
+/// asked at once and the highest answer wins (see latest_version).
 fn latest_urls() -> Vec<String> {
     let t = sys::now_ms();
     let mut v: Vec<String> = cdns().iter().map(|c| format!("{c}@dist/latest.json?t={t}")).collect();
     v.push(format!("https://github.com/{REPO}/releases/latest/download/latest.json?t={t}"));
     v.push(format!("https://raw.githubusercontent.com/{REPO}/dist/latest.json?t={t}"));
     v
+}
+/// The versions that could follow this build (next patch, the one after, next minor, next major). Their
+/// jsDelivr tag paths (@v<version>) are never stale, because a tag's files never change: a release that the
+/// @dist copies do not show yet is still found there.
+fn next_versions() -> Vec<String> {
+    let n: Vec<u32> = env!("CARGO_PKG_VERSION").split('.').map(|p| p.parse().unwrap_or(0)).collect();
+    let (ma, mi, pa) = (n.first().copied().unwrap_or(0), n.get(1).copied().unwrap_or(0), n.get(2).copied().unwrap_or(0));
+    vec![format!("{ma}.{mi}.{}", pa + 1), format!("{ma}.{mi}.{}", pa + 2), format!("{ma}.{}.0", mi + 1), format!("{}.0.0", ma + 1)]
 }
 /// Every place one version's file lives. Versioned names never go stale on a CDN.
 fn file_urls(version: &str, release_name: &str, dist_name: &str) -> Vec<String> {
@@ -90,24 +100,53 @@ fn signed(data: &[u8], sig: &[u8]) -> bool {
     let (Ok(pk), Ok(sig)) = (ed25519_compact::PublicKey::from_slice(&KEY), ed25519_compact::Signature::from_slice(&sig)) else { return false };
     pk.verify(data, &sig).is_ok()
 }
-/// The highest version any mirror reports (a stale CDN copy cannot hide a newer one on GitHub).
-fn latest_version() -> Option<String> {
-    let mut best: Option<String> = None;
-    let mut answered = 0;
+/// The highest version any source reports. Every source is asked at the same time and every answer counts:
+/// up to 2.8.2 the mirrors were asked one by one and the search stopped as soon as two answers agreed, so two
+/// stale jsDelivr edges (cdn + fastly still serving 2.8.1 hours after 2.8.2 was out) hid the new release.
+/// Err(n) = no source answered (n = how many were asked).
+fn latest_version() -> Result<String, usize> {
+    let (tx, rx) = std::sync::mpsc::channel::<(String, Option<String>)>();
+    let mut asked = 0;
+    let send = |tx: &std::sync::mpsc::Sender<(String, Option<String>)>, url: String, json_version: bool| {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let ver = get(&url, 15).and_then(|b| {
+                let v: Value = serde_json::from_slice(&b).ok()?;
+                let s = if json_version { v["version"].as_str() } else { v["tag_name"].as_str() };
+                s.map(|s| s.trim().trim_start_matches('v').to_string()).filter(|s| !s.is_empty())
+            });
+            let _ = tx.send((url, ver));
+        });
+    };
     for u in latest_urls() {
-        let Some(b) = get(&u, 15) else { continue };
-        let Ok(v) = serde_json::from_slice::<Value>(&b) else { continue };
-        let Some(ver) = v["version"].as_str() else { continue };
-        answered += 1;
-        if best.as_ref().map(|b| newer(ver, b)).unwrap_or(true) {
-            best = Some(ver.to_string());
-        }
-        // one fresh answer above this build is enough; two answers that agree too
-        if answered >= 2 || best.as_ref().map(|b| newer(b, env!("CARGO_PKG_VERSION"))).unwrap_or(false) {
-            break;
+        send(&tx, u, true);
+        asked += 1;
+    }
+    // GitHub's API names the newest release without any CDN in between
+    send(&tx, format!("https://api.github.com/repos/{REPO}/releases/latest"), false);
+    asked += 1;
+    // the cache-proof tag paths of the versions that could come next (two jsDelivr hosts each)
+    for v in next_versions() {
+        for c in ["https://cdn.jsdelivr.net", "https://gcore.jsdelivr.net"] {
+            send(&tx, format!("{c}/gh/{REPO}@v{v}/latest.json"), true);
+            asked += 1;
         }
     }
-    best
+    drop(tx);
+    let mut best: Option<String> = None;
+    let mut answered = 0;
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    for _ in 0..asked {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let Ok((url, ver)) = rx.recv_timeout(left) else { break };
+        let Some(ver) = ver else { continue };
+        answered += 1;
+        sys::log(&format!("update: {} says {ver}", url.split('?').next().unwrap_or(&url)));
+        if best.as_ref().map(|b| newer(&ver, b)).unwrap_or(true) {
+            best = Some(ver);
+        }
+    }
+    if answered == 0 { Err(asked) } else { best.ok_or(asked) }
 }
 /// Downloads and verifies one version's installer: (setup bytes, signature bytes).
 fn fetch_signed(version: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
@@ -118,8 +157,8 @@ fn fetch_signed(version: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
             break;
         }
     }
-    let sig = sig.ok_or("no signature could be downloaded")?;
-    let mut last = "the installer could not be downloaded".to_string();
+    let sig = sig.ok_or(format!("version {version} was found, but its signature could not be downloaded"))?;
+    let mut last = format!("version {version} was found, but its installer could not be downloaded");
     for u in file_urls(version, "Wink-Setup.exe", &format!("Wink-Setup-{version}.exe.bin")) {
         let Some(b) = get(&u, 600) else { continue };
         if signed(&b, &sig) {
@@ -137,7 +176,10 @@ pub fn check() -> String {
     if let Some((v, _, _)) = READY.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
         return format!("ready {v}");
     }
-    let Some(version) = latest_version() else { return "failed: could not reach the update servers".into() };
+    let version = match latest_version() {
+        Ok(v) => v,
+        Err(_) => return "failed: no update server could be reached (GitHub and jsDelivr) — check the internet or the VPN".into(),
+    };
     if !newer(&version, env!("CARGO_PKG_VERSION")) {
         return "none".into();
     }
@@ -203,7 +245,6 @@ pub fn install_now() -> String {
     match launch(&setup) {
         Ok(true) => {
             settings::put("installAttempt", format!("{v} {}", sys::now_ms()).into());
-            settings::put("prevVersion", env!("CARGO_PKG_VERSION").into());
             "ok".into()
         }
         Ok(false) => {
@@ -213,36 +254,6 @@ pub fn install_now() -> String {
         Err(e) => format!("failed: {e}"),
     }
 }
-/// Roll back to the version this copy updated from: that release's installer, verified with the same key
-/// (its ".sig2"), through the same elevated install.
-pub fn downgrade() -> String {
-    let target = settings::get("prevVersion").as_str().unwrap_or("").to_string();
-    if target.is_empty() || target == env!("CARGO_PKG_VERSION") {
-        return "none".into();
-    }
-    if newer(&target, env!("CARGO_PKG_VERSION")) {
-        return "failed: nothing to roll back to".into();
-    }
-    let (setup, sig) = match fetch_signed(&target) {
-        Ok(x) => x,
-        Err(e) => return format!("failed: {e}"),
-    };
-    let path = dir().join(format!("Wink-Setup-{target}.exe"));
-    if std::fs::write(&path, &setup).is_err() {
-        return "failed: could not save the installer".into();
-    }
-    let _ = sig;
-    match launch(&path) {
-        Ok(true) => {
-            settings::put("prevVersion", env!("CARGO_PKG_VERSION").into());
-            sys::log(&format!("rolling back to {target}"));
-            format!("ok {target}")
-        }
-        Ok(false) => "failed: the admin prompt was declined".into(),
-        Err(e) => format!("failed: {e}"),
-    }
-}
-
 /// The first start after an update says so, once.
 fn announce() {
     let now = env!("CARGO_PKG_VERSION");
@@ -299,5 +310,6 @@ mod tests {
         assert!(newer("v2.1.1", "2.1.0"));
         assert!(!newer("2.1.0", "2.1.0"));
         assert!(!newer("", "2.1.0"));
+        assert!(newer("2.8.3", "2.8.2"));
     }
 }

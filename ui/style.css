@@ -658,17 +658,17 @@ body.lang-fa .relay-bar input:placeholder-shown, body.lang-fa #stack-head input:
 #stack-head:not(.on) + #stack-list { padding-top: 8px; }
 #stack:not(.chat) #stack-list { padding-bottom: 8px; }
 
-/* settings: a narrow, compact column (2.8.1 — the 440 px rows felt long and empty); controls sit next to their labels */
-#stack.narrow { width: 316px; margin-left: -158px; }
-#stack.narrow #stack-list { padding-left: 10px; padding-right: 10px; gap: 4px; }
-#stack.narrow .row.set { height: 28px; border-radius: 14px; padding: 0 6px 0 11px; font-size: 12px; gap: 8px; }
-body.lang-fa #stack.narrow .row.set { padding: 0 11px 0 6px; }
-#stack.narrow .row.set .lbl { flex: 0 1 auto; margin-inline-end: auto; }
-#stack.narrow .row.set .seg button { padding: 0 6px; font-size: 10.5px; height: 19px; }
-#stack.narrow .row.set.more-btn { height: 24px; }
-#stack.narrow .row.set.info.foot { height: 26px; padding: 0 4px 0 11px; }
-body.lang-fa #stack.narrow .row.set.info.foot { padding: 0 11px 0 4px; }
-#stack.narrow .row.set .go { height: 20px; padding: 0 8px; font-size: 10.5px; }
-#stack.narrow .row.set.sp { height: auto; min-height: 40px; padding-top: 5px; padding-bottom: 5px; }
-#stack.narrow .row.set.info.foot .foot-txt { font-size: 10.5px; }
-#stack.narrow .row.set.info.foot .go { padding: 0 7px; }
+/* settings rows are sized exactly like the Bluetooth panel's rows (2.8.3, the user's ask): same 440 px panel,
+   same list padding and gap, 34 px rows with a 17 px radius, 12.5 px text, controls 6 px from the edge,
+   24 px buttons like the Bluetooth "Pair" button */
+#stack .row.set { height: 34px; border-radius: 17px; padding: 0 6px 0 14px; font-size: 12.5px; gap: 8px; }
+body.lang-fa #stack .row.set { padding: 0 14px 0 6px; }
+#stack .row.set .lbl { flex: 1 1 auto; }
+#stack .row.set .seg { padding: 2px; border-radius: 14px; }
+#stack .row.set .seg button { height: 24px; padding: 0 10px; border-radius: 12px; font-size: 11px; }
+#stack .row.set .go { height: 24px; padding: 0 12px; border-radius: 12px; font-size: 11px; }
+#stack .row.set.more-btn { height: 34px; }
+#stack .row.set.info.foot { height: 34px; padding: 0 6px 0 14px; }
+body.lang-fa #stack .row.set.info.foot { padding: 0 14px 0 6px; }
+#stack .row.set.info.foot .foot-txt { font-size: 11.5px; }
+#stack .row.set.sp { height: auto; min-height: 44px; border-radius: 22px; padding-top: 5px; padding-bottom: 5px; }

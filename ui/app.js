@@ -128,7 +128,7 @@ let cur = 'idle';
 // static titles (the tray, the small buttons) are translated here whenever the language changes
 const UI_TITLES = {
   '#t-track': 'Back to now playing', '#t-play': 'Play / Pause',
-  '[data-act="screenshot"]': 'Screenshot of this screen — right-click or hold for a region snip',
+  '[data-act="screenshot"]': 'Screenshot — opens the snipping bar · right-click: the whole screen at once',
   '[data-act="ocr"]': 'Grab text from the screen: drag a box around it (Ctrl+Alt+T)',
   '#t-clips': 'Clipboard history', '#t-notes': 'Quick note (Ctrl+Alt+N)', '#t-vault': 'Passwords',
   '#t-netlock': 'App firewall — cut an installed program off the internet', '#t-speedo': 'Speedo VPN',
@@ -559,7 +559,7 @@ function setStack(open, kind) {
     st.manual = 'tools';
     if (kind === 'notifs') { st.unseen = 0; updateBadge(); }
     stackEl.classList.toggle('chat', kind === 'phone');
-    stackEl.classList.toggle('narrow', kind === 'settings');   // settings: a compact column, not a wide sheet
+    stackEl.classList.remove('narrow');   // 2.8.3: settings is as wide as every other panel, rows like Bluetooth's
     renderStack();
     if (kind !== 'phone') stackList.scrollTop = 0;
     stackEl.classList.add('fresh'); clearTimeout(freshT); freshT = setTimeout(() => stackEl.classList.remove('fresh'), 800);
@@ -845,7 +845,7 @@ window.qazi.onHelper((m) => {
     st.hudAct = () => window.qazi.shotOpenDir(); views.hud.classList.add('act');
   }
   else if (m.t === 'shot-failed') {
-    showHud('shot', tr('Screenshot failed'), tr('Right-click the camera for the snipping bar'), 5200, 'pop');
+    showHud('shot', tr('Screenshot failed'), tr('Click the camera for the snipping bar'), 5200, 'pop');
   }
   else if (m.t === 'btpin') showHud('bluetooth', tr('Pairing code'), String(m.pin || ''), 9000, 'blue pop');
   else if (m.t === 'updateinstall') {
@@ -1504,23 +1504,13 @@ $$('[data-act]').forEach((b) => b.addEventListener('click', async () => {
   if (a === 'bt') { setStack(!(st.stackOpen && st.stackKind === 'bt'), 'bt'); return; }
   if (a === 'phone') { setStack(!(st.stackOpen && st.stackKind === 'phone'), 'phone'); return; }
   if (a === 'speedo') { setStack(!(st.stackOpen && st.stackKind === 'speedo'), 'speedo'); return; }
-  if (a === 'screenshot' && Date.now() < snipUntil) return;   // that press was a hold: the snipping bar already opened
   window.qazi.action(a);
 }));
-// 2.8.2: a click on the camera takes the whole screen at once, without moving the focus (a fullscreen game or
-// video stays up). A right-click or a hold opens Windows' snipping bar for a region instead.
-let snipUntil = 0, snipHold = 0;
+// 2.8.3: a click on the camera opens Windows' snipping bar (Wink presses Win+Shift+S, so nothing is launched and a
+// fullscreen game or video keeps the focus); a right-click takes the whole screen at once instead.
 {
   const cam = $('[data-act="screenshot"]');
-  if (cam) {
-    const snip = () => { snipUntil = Date.now() + 900; window.qazi.action('snip'); };
-    cam.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); snip(); });
-    cam.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      clearTimeout(snipHold); snipHold = setTimeout(snip, 550);
-    });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => cam.addEventListener(ev, () => clearTimeout(snipHold)));
-  }
+  if (cam) cam.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); window.qazi.action('shotnow'); });
 }
 
 // ------------------------------------------------------------ timer
@@ -1754,11 +1744,6 @@ const addTask = (text) => {
   const t = { id: Date.now() + Math.floor(Math.random() * 999), text, done: false, at: Date.now() };
   st.tasks.unshift(t); saveTasks();
   return t;
-};
-const jsNewer = (a, b) => {
-  const n = (s) => String(s).trim().replace(/^v/, '').split('.').map((p) => parseInt(p) || 0);
-  for (let i = 0; i < 3; i++) if ((n(a)[i] || 0) !== (n(b)[i] || 0)) return (n(a)[i] || 0) > (n(b)[i] || 0);
-  return false;
 };
 const WORK_TABS = [['notes', 'Notes'], ['tasks', 'To-do list']];
 const WORK_TAB_ICON = { notes: 'note', tasks: 'check' };
@@ -2664,11 +2649,18 @@ function renderNetlock() {
   });
 }
 
+// the updater's "failed: …" answers, in the reader's language (the version number is kept)
+function updateWhy(r) {
+  const why = String(r || '').replace(/^failed:\s*/, '');
+  const m = why.match(/^version (\S+) was found, but (.*)$/);
+  if (m) return tr('Version {v} was found, but ' + m[2], { v: m[1] });
+  return tr(why || 'could not check');
+}
 // one click on "install": the installer asks Windows for admin rights; a "no" there is simply "not now"
 async function runUpdate() {
   const r = await window.qazi.updateInstall();
   if (r === 'declined') showHud('download', tr('Update'), tr('The admin prompt was declined — click Install in Settings when ready'), 4200, 'amber');
-  else if (r && r.startsWith && r.startsWith('failed')) showHud('download', tr('Update'), r.slice(8), 4600, 'red');
+  else if (r && r.startsWith && r.startsWith('failed')) showHud('download', tr('Update'), updateWhy(r), 6000, 'red');
   else if (r === 'ok') showHud('download', tr('Update'), tr('Installing — Wink restarts in a moment'), 6000, 'green pop');
   return r;
 }
@@ -2820,23 +2812,10 @@ function renderSettings() {
     up.textContent = tr('Checking…');
     const r = await window.qazi.updateCheck();
     if (r.startsWith('ready')) { st.update = r.slice(6); gearBadge.classList.add('on'); renderStack(); return; }
-    else up.textContent = r === 'none' ? tr('Up to date') : tr('Could not check');
+    else if (r === 'none') up.textContent = tr('Up to date');
+    else { up.textContent = tr('Could not check'); showHud('download', tr('Update'), updateWhy(r), 9000, 'red'); }
   });
   info.appendChild(up);
-  // not happy with the version you are on? one click puts the previous release back
-  if (st.prevVersion && jsNewer(s.version || '', st.prevVersion)) {
-    const back = document.createElement('button'); back.className = 'go warn';
-    back.textContent = tr('Back to {v}', { v: st.prevVersion });
-    back.addEventListener('click', async () => {
-      back.textContent = tr('Fetching…');
-      const r = await window.qazi.updateDowngrade();
-      if (r.startsWith('ok')) {
-        setStack(false);
-        showNotif({ app: tr('Update'), title: tr('Rolling back to {v}', { v: r.slice(3) }), body: tr('The app restarts into the old version'), long: true });
-      } else back.textContent = r === 'none' ? tr('No version to roll back to') : tr('Rollback failed');
-    });
-    info.appendChild(back);
-  }
   stackList.appendChild(info);
 }
 // What Wink can do: one row per feature, under the pill. A click on a row tries the thing itself.
@@ -2954,7 +2933,6 @@ const applySettings = (s) => {
     const ids = new Set(s.tasks.map((t) => t.id));
     st.tasks = st.tasks.filter((z) => ids.has(z.id));
   }
-  st.prevVersion = typeof s.prevVersion === 'string' ? s.prevVersion : '';
   st.lang = s.lang === 'fa' ? 'fa' : 'en'; applyLang();
   st.settings = s; st.lastUser = s.lastUser || '';
   st.gen.len = Number(s.vaultLength) || 18; st.gen.symbols = s.vaultSymbols !== false;

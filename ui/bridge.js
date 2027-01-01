@@ -70,7 +70,6 @@ window.qazi = {
   updateCheck: () => invoke('update_check').catch(() => 'failed'),
   updateInstall: () => invoke('update_install').catch(() => 'failed: error'),
   shotOpenDir: () => quiet(invoke('screenshot_open_dir')),
-  updateDowngrade: () => invoke('update_downgrade').catch(() => 'failed'),
   openUrl: (url) => quiet(invoke('open_url', { url })),
 
   notesGet: () => invoke('notes_get'),

@@ -1,15 +1,16 @@
 // Screenshots that land in a folder.
 //
-// 2.8.2: the camera button takes the picture itself, at once, without touching the focus. Before, it opened
-// Windows' snipping bar (ms-screenclip:); that bar takes the foreground, and a fullscreen game, video or F11
-// browser minimizes the moment it loses the foreground, so the snip showed the desktop instead. Now Wink copies
-// the screen that holds the window in front (the DWM-composed picture, so borderless games and videos come out
-// right), keeps its own pill out of the picture (SetWindowDisplayAffinity WDA_EXCLUDEFROMCAPTURE, or a brief
-// hide where that is refused), and saves a PNG in Downloads\Wink Screenshots. Nothing here activates a window.
+// 2.8.3: the camera button opens Windows' snipping bar again (region / window / full screen), the way it worked
+// before 2.8.2, but by pressing Win+Shift+S for the user (SendInput) — exactly what the keyboard shortcut does.
+// The old way (ms-screenclip: through ShellExecute, up to 2.8.1) launched the bar as a program, which took the
+// foreground, so a fullscreen game, video or F11 browser minimized and the snip showed the desktop. The URI is
+// only the fallback now, when the synthesized shortcut did not bring the bar up (an elevated program in front
+// blocks injected keys). The bar puts the snip on the clipboard; Wink watches the clipboard for the next picture
+// (up to two minutes), saves it in Downloads\Wink Screenshots and the pill says where it went.
 //
-// The snipping bar is still there for a region snip: right-click or hold the camera button. It only puts the snip
-// on the clipboard, so Wink watches the clipboard for the next picture (up to two minutes) and saves that too.
-// Either way the pill then says where the file went; a click on that line shows it in Explorer.
+// Right-click on the camera = the 2.8.2 instant capture: Wink copies the screen that holds the window in front
+// itself (DWM-composed picture), keeps its own pill out of it (WDA_EXCLUDEFROMCAPTURE, or a brief hide) and saves
+// a PNG in the same folder. Nothing in this file activates a window.
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
@@ -168,12 +169,63 @@ unsafe fn copy_rect(r: RECT) -> Option<(Vec<u8>, u32, u32)> {
     ok.then_some((rgb, w as u32, h as u32))
 }
 
-/// Right-click / hold on the camera button: Windows' own snipping bar for a region, window or freeform snip.
-/// (It takes the foreground, so a fullscreen program may minimize: that is why it is no longer the default.)
+/// Presses Win+Shift+S for the user. true = the whole chord went in.
+unsafe fn press_win_shift_s() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let key = |vk: VIRTUAL_KEY, up: bool, ext: bool| {
+        let mut flags = KEYBD_EVENT_FLAGS(0);
+        if up {
+            flags |= KEYEVENTF_KEYUP;
+        }
+        if ext {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: MapVirtualKeyW(vk.0 as u32, MAPVK_VK_TO_VSC) as u16, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
+    };
+    let chord = [
+        key(VK_LWIN, false, true),
+        key(VK_LSHIFT, false, false),
+        key(VIRTUAL_KEY(b'S' as u16), false, false),
+        key(VIRTUAL_KEY(b'S' as u16), true, false),
+        key(VK_LSHIFT, true, false),
+        key(VK_LWIN, true, true),
+    ];
+    SendInput(&chord, std::mem::size_of::<INPUT>() as i32) as usize == chord.len()
+}
+/// Is Windows' snipping overlay in front? (ScreenClippingHost.exe on Windows 10 and early 11, SnippingTool.exe
+/// on current Windows 11.)
+fn snip_bar_up() -> bool {
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.0.is_null() {
+        return false;
+    }
+    let exe = sys::exe_of_pid(sys::pid_of(fg)).unwrap_or_default().to_lowercase();
+    exe.ends_with("screenclippinghost.exe") || exe.ends_with("snippingtool.exe")
+}
+
+/// The camera button: Windows' own snipping bar, opened by the keyboard shortcut (no program launch, so the
+/// window in front keeps the foreground until the bar itself draws over it, like a real Win+Shift+S).
 pub fn snip() {
     let me = RUN.fetch_add(1, SeqCst) + 1;
     let before = clip::sequence();
-    sys::shell_open("ms-screenclip:", None);
+    let pressed = unsafe { press_win_shift_s() };
+    std::thread::spawn(move || {
+        // give the bar up to 2.5 s to show; if it never did, fall back to the URI
+        let mut up = false;
+        if pressed {
+            for _ in 0..25 {
+                std::thread::sleep(Duration::from_millis(100));
+                if snip_bar_up() || clip::sequence() != before {
+                    up = true;
+                    break;
+                }
+            }
+        }
+        if !up && RUN.load(SeqCst) == me {
+            sys::log(&format!("screenshot: Win+Shift+S {} — opening ms-screenclip: instead", if pressed { "did not bring the snipping bar up" } else { "could not be sent" }));
+            sys::shell_open("ms-screenclip:", None);
+        }
+    });
     std::thread::spawn(move || {
         for _ in 0..240 {
             std::thread::sleep(Duration::from_millis(500));
