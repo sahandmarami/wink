@@ -128,7 +128,7 @@ let cur = 'idle';
 // static titles (the tray, the small buttons) are translated here whenever the language changes
 const UI_TITLES = {
   '#t-track': 'Back to now playing', '#t-play': 'Play / Pause',
-  '[data-act="screenshot"]': 'Screenshot',
+  '[data-act="screenshot"]': 'Screenshot of this screen — right-click or hold for a region snip',
   '[data-act="ocr"]': 'Grab text from the screen: drag a box around it (Ctrl+Alt+T)',
   '#t-clips': 'Clipboard history', '#t-notes': 'Quick note (Ctrl+Alt+N)', '#t-vault': 'Passwords',
   '#t-netlock': 'App firewall — cut an installed program off the internet', '#t-speedo': 'Speedo VPN',
@@ -840,8 +840,12 @@ window.qazi.onHelper((m) => {
     if (tag) tag.textContent = tr('Sending {name} · {p}%', { name: String(m.name || '').slice(0, 16), p: m.p });
   }
   else if (m.t === 'shot') {
-    showHud('shot', tr('Screenshot saved'), tr('Downloads\\Wink Screenshots') + ' · ' + (m.name || ''), 5200, 'green pop');
+    if (m.black) showHud('shot', tr('Screenshot saved — but it is black'), tr('The program in front blocks screen capture · try Win+PrtScn'), 6500, 'pop');
+    else showHud('shot', tr('Screenshot saved'), tr('Downloads\\Wink Screenshots') + ' · ' + (m.name || ''), 5200, 'green pop');
     st.hudAct = () => window.qazi.shotOpenDir(); views.hud.classList.add('act');
+  }
+  else if (m.t === 'shot-failed') {
+    showHud('shot', tr('Screenshot failed'), tr('Right-click the camera for the snipping bar'), 5200, 'pop');
   }
   else if (m.t === 'btpin') showHud('bluetooth', tr('Pairing code'), String(m.pin || ''), 9000, 'blue pop');
   else if (m.t === 'updateinstall') {
@@ -1500,8 +1504,24 @@ $$('[data-act]').forEach((b) => b.addEventListener('click', async () => {
   if (a === 'bt') { setStack(!(st.stackOpen && st.stackKind === 'bt'), 'bt'); return; }
   if (a === 'phone') { setStack(!(st.stackOpen && st.stackKind === 'phone'), 'phone'); return; }
   if (a === 'speedo') { setStack(!(st.stackOpen && st.stackKind === 'speedo'), 'speedo'); return; }
+  if (a === 'screenshot' && Date.now() < snipUntil) return;   // that press was a hold: the snipping bar already opened
   window.qazi.action(a);
 }));
+// 2.8.2: a click on the camera takes the whole screen at once, without moving the focus (a fullscreen game or
+// video stays up). A right-click or a hold opens Windows' snipping bar for a region instead.
+let snipUntil = 0, snipHold = 0;
+{
+  const cam = $('[data-act="screenshot"]');
+  if (cam) {
+    const snip = () => { snipUntil = Date.now() + 900; window.qazi.action('snip'); };
+    cam.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); snip(); });
+    cam.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      clearTimeout(snipHold); snipHold = setTimeout(snip, 550);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => cam.addEventListener(ev, () => clearTimeout(snipHold)));
+  }
+}
 
 // ------------------------------------------------------------ timer
 // The alarm is meant to be heard from another room: three rounds of sharp triple beeps, an octave of

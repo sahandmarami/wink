@@ -318,6 +318,7 @@ fn bt_send(id: String, addr: String, path: Option<String>) -> Value {
 fn action(name: String) {
     match name.as_str() {
         "screenshot" => shot::start(),
+        "snip" => shot::snip(),
         "dnd" => sys::shell_open("ms-settings:notifications", None),
         "ocr" => ocr::start(),
         _ => {}
